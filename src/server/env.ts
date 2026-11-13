@@ -5,6 +5,9 @@ export type AppEnv = {
   AUTH_SECRET: string;
   OTP_SECRET: string;
   MAIL_MODE: 'resend' | 'test';
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_MODE?: string;
   RESEND_API_KEY?: string;
   MAIL_REPLY_TO?: string;
   MAIL_FROM?: string;

@@ -6,7 +6,7 @@ export const securityHeaders = {
   'Content-Security-Policy': "base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
   // Observe script/style compatibility before enforcing a full resource policy.
   // No collector is configured: violations are visible in browser developer tools.
-  'Content-Security-Policy-Report-Only': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-src 'none'; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy-Report-Only': "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
 };
 export const hsts = 'max-age=31536000';
 export function secureResponse(response:Response,url:URL):Response {

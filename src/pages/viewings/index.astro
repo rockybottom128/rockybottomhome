@@ -2,6 +2,7 @@
 export const prerender=false;
 import ViewingLayout from '../../layouts/ViewingLayout.astro';
 import VisitorEmail from '../../components/VisitorEmail.astro';
+import { visitorChallengeConfig } from '../../server/turnstile';
 import { runtime } from '../../server/runtime';
 import { configured } from '../../server/env';
 import { visitorDemoEnabled } from '../../server/settings';
@@ -9,4 +10,4 @@ import { getVisitor } from '../../server/visitor-auth';
 const env=runtime(),enabled=configured(env,Astro.request) && await visitorDemoEnabled(env);
 const visitor=enabled?await getVisitor(env,Astro.request):null;
 ---
-<ViewingLayout title="Verify your email"><VisitorEmail enabled={enabled} email={visitor?.email_normalized} source="public" /></ViewingLayout>
+<ViewingLayout title="Verify your email"><VisitorEmail challenge={visitorChallengeConfig(env)} enabled={enabled} email={visitor?.email_normalized} source="public" /></ViewingLayout>

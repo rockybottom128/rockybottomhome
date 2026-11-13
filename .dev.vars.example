@@ -5,3 +5,9 @@ OTP_SECRET=replace-with-a-different-random-secret-at-least-32-characters
 BOOTSTRAP_TOKEN=replace-with-a-third-random-secret-at-least-32-characters
 # Enter the send-only key using scripts/setup/connect-resend.py, never in chat.
 # RESEND_API_KEY=
+# Optional offline security fixture: ONLY with loopback APP_ORIGIN and MAIL_MODE=test.
+# TURNSTILE_MODE=local-test
+# Real browser testing uses a separate hostname-restricted widget and these bindings.
+# Never put the secret key in Git, chat, or build variables. See docs/visitor-antibot.md.
+# TURNSTILE_SITE_KEY=
+# TURNSTILE_SECRET_KEY=

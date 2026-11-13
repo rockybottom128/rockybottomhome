@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.6.7.0",
+  "version": "0.6.8.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "27775dd17a50b11824134ad8fc39a8d8d7ff865e",
-    "version": "0.6.6.0",
+    "commit": "5acbb645028f215b991ca31df386b9c3c7fd6cef",
+    "version": "0.6.7.0",
     "stage": "prelaunch"
   },
   "change": {
     "level": "update",
-    "reason": "Add independent sign-in checks before rendering owner availability and sample pages"
+    "reason": "Protect visitor verification email requests with scoped Turnstile checks and single-use proof enforcement"
   }
 }
