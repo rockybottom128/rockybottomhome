@@ -7,6 +7,7 @@ const base='http://127.0.0.1:4325';
 assert.ok(process.env.RB_ISOLATED_AUTH_TEST==='1','Run npm run test:auth:isolated instead of testing against the user preview');
 const config=JSON.parse(readFileSync('wrangler.auth-local.json','utf8'));
 assert.equal(config.vars.MAIL_MODE,'test');
+assert.equal(config.vars.TURNSTILE_MODE,'local-test');
 assert.equal(config.vars.APP_ORIGIN,base);
 const files=readdirSync('.wrangler/state/v3/d1',{recursive:true}).filter(x=>x.endsWith('.sqlite')).filter(x=>{const candidate=new DatabaseSync('.wrangler/state/v3/d1/'+x);try{return !!candidate.prepare("SELECT name FROM sqlite_master WHERE name='auth_user'").get();}finally{candidate.close();}});
 assert.equal(files.length,1,'Use an isolated local D1 state for this test');
@@ -15,6 +16,7 @@ const env=Object.fromEntries(readFileSync('.dev.vars','utf8').trim().split('\n')
 assert.ok(!env.MAIL_MODE || env.MAIL_MODE==='test','Refuse fixtures when real email is enabled');
 assert.ok(!env.MAIL_ALLOWED_RECIPIENTS || env.MAIL_ALLOWED_RECIPIENTS===config.vars.MAIL_ALLOWED_RECIPIENTS,'Refuse non-fictional recipient settings');
 async function post(path,data={},cookie='',origin=base,extra={}) {
+ if(path==='/api/visitor/send')data={challengeToken:'local-test:'+crypto.randomUUID(),...data};
  return fetch(base+path,{method:'POST',headers:{'content-type':'application/json',origin,cookie,...extra},body:JSON.stringify(data),redirect:'manual'});
 }
 function mail(email) {return db.prepare('SELECT body FROM local_test_mail WHERE recipient=? ORDER BY created_at DESC LIMIT 1').get(email)?.body;}
@@ -79,6 +81,12 @@ try {
  assert.equal((await post('/api/visitor/verify',{email:'visitor@example.com',code:'00000000'})).status,403);
  assert.equal((await fetch(base+'/viewings/demo/',{redirect:'manual'})).status,303);
  assert.equal((await post('/api/owner/visitor-demo',{enabled:true},ownerCookie)).status,200);
+ const beforeChallenge={visitors:db.prepare('SELECT COUNT(*) n FROM visitors').get().n,mail:db.prepare('SELECT COUNT(*) n FROM local_test_mail').get().n,budget:await mailBudget('visitor')};
+ for(const challengeToken of [null,'','fake','x'.repeat(2049)])assert.equal((await post('/api/visitor/send',{email:'visitor@example.com',challengeToken})).status,403);
+ assert.deepEqual({visitors:db.prepare('SELECT COUNT(*) n FROM visitors').get().n,mail:db.prepare('SELECT COUNT(*) n FROM local_test_mail').get().n,budget:await mailBudget('visitor')},beforeChallenge,'Invalid challenges create no visitor, email or mail-budget charge');
+ for(const path of ['/viewings/','/viewings/mls/']){
+  const page=await (await fetch(base+path)).text();assert.match(page,/id="visitor-challenge"/);assert.match(page,/data-mode="local-test"/);
+ }
  const denied=await post('/api/visitor/send',{email:'blocked@notallowed.test',purpose:'owner'});
  assert.equal(denied.status,400,'Public callers cannot bypass visitor restrictions by requesting owner mail');
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM visitors WHERE email_normalized='blocked@notallowed.test'").get().n,0,'Rejected recipient must not create a visitor record');
@@ -140,7 +148,9 @@ try {
  await ownerPages(secondCookie); // Removed owners cannot access any owner page.
  assert.equal((await change({revision:2,action:'add',period:available},secondCookie)).status,401);
  db.exec("UPDATE email_challenges SET last_sent_at=0");
- assert.equal((await post('/api/visitor/send',{email:'VISITOR@example.com'})).status,200);
+ const sendProof='local-test:'+crypto.randomUUID();
+ assert.equal((await post('/api/visitor/send',{email:'VISITOR@example.com',challengeToken:sendProof})).status,200);
+ assert.equal((await post('/api/visitor/send',{email:'visitor@example.com',challengeToken:sendProof})).status,403,'Reused proof rejected before sending or cooldown');
  const first=mail('visitor@example.com').match(/\d{8}/)[0];
  const before=db.prepare("SELECT id FROM visitors WHERE email_normalized='visitor@example.com'").get();
  assert.equal((await post('/api/visitor/send',{email:'visitor@example.com'})).status,400,'Resend cooldown enforced on server');

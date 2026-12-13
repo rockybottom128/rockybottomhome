@@ -2,6 +2,10 @@
 
 Last verified: **2026-10-10**, after PR #9. This is the repository's operational configuration reference. Update the verification date and evidence when changing infrastructure. Historical chat summaries and screenshots are supporting evidence, not current configuration authority. Secret values and account recovery codes must never be included here.
 
+## Visitor anti-bot setup — pending owner configuration
+
+Local candidate 0.6.8.0 adds Turnstile only to visitor verification email requests. Before publishing, the owner must provision separate dev/production widgets and matching `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` runtime bindings. No migration or workflow change is needed. See the [owner setup handoff](visitor-antibot.md) for exact destinations, fail-closed behavior, rollout checks and personal AI-agent compatibility. Remote setup and real-widget acceptance are not yet verified; the environment inventory below is not evidence that these new bindings exist.
+
 ## Email recovery migration 0015 — production release verified
 
 The 0.6.5.0 batch adds review outcome/revision columns to booking outbox and report delivery records, plus an append-only `email_recovery_reviews` table. Migration 0015 changes no existing delivery state, queues no email, and deletes no data. Apply it before this code: owner dashboard/history reads require the columns. The migration was exercised in disposable local databases before the authorized shared-dev publication below.
