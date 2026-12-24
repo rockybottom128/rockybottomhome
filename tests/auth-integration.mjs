@@ -11,7 +11,9 @@ assert.equal(config.vars.TURNSTILE_MODE,'local-test');
 assert.equal(config.vars.APP_ORIGIN,base);
 const files=readdirSync('.wrangler/state/v3/d1',{recursive:true}).filter(x=>x.endsWith('.sqlite')).filter(x=>{const candidate=new DatabaseSync('.wrangler/state/v3/d1/'+x);try{return !!candidate.prepare("SELECT name FROM sqlite_master WHERE name='auth_user'").get();}finally{candidate.close();}});
 assert.equal(files.length,1,'Use an isolated local D1 state for this test');
-const db=new DatabaseSync('.wrangler/state/v3/d1/'+files[0]);
+// The local D1 emulator locks this file even for reads, and a page can still be
+// streaming after its status arrives, so direct writes wait for the lock.
+const db=new DatabaseSync('.wrangler/state/v3/d1/'+files[0],{timeout:10000});
 const env=Object.fromEntries(readFileSync('.dev.vars','utf8').trim().split('\n').map(x=>x.split('=')));
 assert.ok(!env.MAIL_MODE || env.MAIL_MODE==='test','Refuse fixtures when real email is enabled');
 assert.ok(!env.MAIL_ALLOWED_RECIPIENTS || env.MAIL_ALLOWED_RECIPIENTS===config.vars.MAIL_ALLOWED_RECIPIENTS,'Refuse non-fictional recipient settings');
