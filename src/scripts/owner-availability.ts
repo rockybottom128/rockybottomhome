@@ -8,6 +8,8 @@ function scopeFields(){
  const weekly=value('rule-scope')==='weekly';
  el<HTMLInputElement>('rule-date').disabled=weekly||pending;
  (el('rule-weekday') as unknown as HTMLSelectElement).disabled=!weekly||pending;
+ // Show only the field that applies to the chosen scope.
+ for(const [id,show] of [['rule-date',!weekly],['rule-weekday',weekly]] as const){el(id).hidden=!show;document.querySelector<HTMLElement>(`label[for=${id}]`)!.hidden=!show;}
 }
 function status(text:string){el('availability-result').textContent=text;}
 function lock(){
@@ -54,7 +56,7 @@ function render(){
   const edit=makeButton('Edit',()=>{if(pending)return;editing=p.id;set('rule-kind',p.kind);set('rule-date',p.local_day??day);set('rule-scope',p.local_day?'date':'weekly');set('rule-weekday',String(p.weekday??-1));set('rule-start',wallTime(p.start_minute));set('rule-end',wallTime(p.end_minute));el('period-heading').textContent=`Edit ${p.local_day??'weekly range'}`;el('save-period').textContent='Save changes';scopeFields();el('rule-kind').focus();},'text-button');edit.dataset.mutation='';
   const remove=makeButton(allDayBlock?'Remove Block':'Remove',()=>{void change('remove',p.id);},'text-button');remove.dataset.mutation='';const actions=document.createElement('span');actions.className='period-actions';if(!allDayBlock){actions.appendChild(edit);actions.appendChild(document.createTextNode(' '));}actions.appendChild(remove);row.appendChild(actions);list.appendChild(row);
  }
- if(state&&!state.periods.length)list.textContent='No periods configured. Visitors have no available slots.';
+ list.classList.toggle('empty-state',!!state&&!state.periods.length);if(state&&!state.periods.length)list.textContent='No periods configured. Visitors have no available slots.';
  lock();
 }
 el('rule-form').addEventListener('submit',e=>{

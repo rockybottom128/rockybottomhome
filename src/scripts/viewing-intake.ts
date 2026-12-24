@@ -11,6 +11,8 @@ async function api(path:string,data?:Record<string,unknown>){
  if(!r.ok){if(r.status===401||r.status===403){location.assign('/viewings/');}throw Error(result.error||'Unable to complete this request.');}
  return result;
 }
+function setStep(current:number){[...el('journey-steps').children].forEach((li,i)=>{const n=i+1;li.classList.toggle('done',n<current);if(n===current)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current');});}
+function note(id:string,text:string,kind:''|'error'|'success'=''){const e=el(id);e.textContent=text;e.classList.toggle('error',kind==='error');e.classList.toggle('success',kind==='success');}
 function updateRole(){const agent=field('visitor-role').value==='agent';el('agent-fields').hidden=!agent;for(const id of ['agent-name','license-state','license-number','brokerage']){field(id).required=agent;field(id).disabled=!agent;}}
 function buttons(){el<HTMLButtonElement>('review-request').disabled=loading||submitting||!selected||(profile?.role==='agent'&&!field('agent-attending').checked);el<HTMLButtonElement>('confirm-booking').disabled=submitting;el<HTMLButtonElement>('restart').disabled=submitting;}
 async function loadProfile(){
@@ -18,17 +20,17 @@ async function loadProfile(){
  try{
   const data=await api('/api/visitor/profile');profile=data.profile??null;profileRevision=profile?.revision??0;
   if(profile){field('visitor-name').value=profile.display_name;field('visitor-role').value=profile.role;field('agent-name').value=profile.licensed_name;field('license-state').value=profile.jurisdiction;field('license-number').value=profile.license_number;field('brokerage').value=profile.brokerage;}
-  updateRole();el('profile-result').textContent=profile?'Saved details loaded. Review them before continuing.':'Enter your details to continue.';el<HTMLFieldSetElement>('profile-fields').disabled=false;
- }catch(e){el('profile-result').textContent=(e as Error).message;}finally{saving=false;el<HTMLButtonElement>('reload-profile').disabled=false;}
+  updateRole();note('profile-result',profile?'Saved details loaded. Review them before continuing.':'Enter your details to continue.');el<HTMLFieldSetElement>('profile-fields').disabled=false;
+ }catch(e){note('profile-result',(e as Error).message,'error');}finally{saving=false;el<HTMLButtonElement>('reload-profile').disabled=false;}
 }
 field('visitor-role').addEventListener('change',updateRole);
 el('reload-profile').addEventListener('click',()=>void loadProfile());
 el('intake-form').addEventListener('submit',async e=>{
- e.preventDefault();if(saving)return;saving=true;el<HTMLFieldSetElement>('profile-fields').disabled=true;el('profile-result').textContent='Saving…';
+ e.preventDefault();if(saving)return;saving=true;el<HTMLFieldSetElement>('profile-fields').disabled=true;note('profile-result','Saving…');
  try{
   const result=await api('/api/visitor/profile',{revision:profileRevision,role:field('visitor-role').value,display_name:field('visitor-name').value,licensed_name:field('agent-name').value,jurisdiction:field('license-state').value,license_number:field('license-number').value,brokerage:field('brokerage').value});
-  profile=result.profile!;profileRevision=profile.revision;el('intake-form').hidden=true;el('slot-step').hidden=false;el('intake-title').textContent='Request a viewing.';el('verification-badge').textContent='Email verified · '+(profile.role==='agent'?'Agent validation: simulated pass':'Identity validation: simulated pass');el('attending-wrap').hidden=profile.role!=='agent';day=dayKey();selected=null;draw();void loadSlots();
- }catch(error){el('profile-result').textContent=(error as Error).message;}finally{saving=false;el<HTMLFieldSetElement>('profile-fields').disabled=false;}
+  profile=result.profile!;profileRevision=profile.revision;el('intake-form').hidden=true;el('slot-step').hidden=false;el('intake-title').textContent='Request a viewing.';el('verification-badge').textContent='Email verified · '+(profile.role==='agent'?'Agent validation: simulated pass':'Identity validation: simulated pass');el('attending-wrap').hidden=profile.role!=='agent';day=dayKey();selected=null;draw();void loadSlots();setStep(3);el('slot-heading').focus();
+ }catch(error){note('profile-result',(error as Error).message,'error');}finally{saving=false;el<HTMLFieldSetElement>('profile-fields').disabled=false;}
 });
 function draw(){const days=visitorDays(dayKey());el('calendar-heading').textContent=`Rolling ${days.length/7}-week availability`;el('calendar-range').textContent=`${label(days[0])} – ${label(days.at(-1)!)} · Eastern Time`;drawCalendar(el('visitor-calendar'),days,day,d=>{if(submitting)return;day=d;selected=null;requestKey='';el('booking-review').hidden=true;draw();void loadSlots();},d=>d<dayKey());}
 async function loadSlots(){
@@ -40,15 +42,17 @@ async function loadSlots(){
  finally{if(own===generation){loading=false;buttons();}}
 }
 field('agent-attending').addEventListener('change',()=>{el('booking-review').hidden=true;buttons();});
-el('review-request').addEventListener('click',()=>{if(!selected||loading||submitting)return;el('booking-review').hidden=false;el('review-summary').textContent=`${label(selected.day)} · ${timeRange(selected.start,selected.end)} Eastern. Submit to hold this time pending owner approval. Identity and agent checks are simulated. Approval and cancellation updates will be emailed. No access code is issued; check My requests for the saved status.`;});
+el('review-request').addEventListener('click',()=>{if(!selected||loading||submitting)return;setStep(4);el('booking-review').hidden=false;el('review-summary').textContent=`${label(selected.day)} · ${timeRange(selected.start,selected.end)} Eastern. Submit to hold this time pending owner approval. Identity and agent checks are simulated. Approval and cancellation updates will be emailed. No access code is issued; check My requests for the saved status.`;});
 el('confirm-booking').addEventListener('click',async()=>{
- if(submitting||!selected)return;submitting=true;buttons();el('request-result').textContent='Submitting request…';
+ if(submitting||!selected)return;submitting=true;buttons();note('request-result','Submitting request…');const chosen=selected;
  try{
   const saved=await api('/api/visitor/bookings',{action:'request',day:selected.day,time:selected.start,request_key:requestKey,agent_attending:field('agent-attending').checked,source:root.dataset.source});
-  el('request-result').textContent=saved.status==='requested'?'Request saved. This time is held pending owner approval. View My requests for the current status; your visit is not yet approved.':`This request is already saved with status: ${saved.status}. View My requests for details.`;el('request-result').focus();el('booking-review').hidden=true;selected=null;void loadSlots();
- }catch(error){el('request-result').textContent=(error as Error).message+' Check My requests before retrying. A retry of this selection will not create a duplicate.';}
+  // The visitor can hold one request, so replace the picker with a clear confirmation.
+  el('confirmed-summary').textContent=`${label(chosen.day)} · ${timeRange(chosen.start,chosen.end)} Eastern. `+(saved.status==='requested'?'This time is held pending owner approval; your visit is not yet approved. Approval and cancellation updates will be emailed. No access code is issued.':`This request is already saved with status: ${saved.status}. View My requests for details.`);
+  note('request-result','');el('booking-review').hidden=true;selected=null;el('slot-picker').hidden=true;el('request-confirmed').hidden=false;setStep(5);el('request-confirmed').focus();
+ }catch(error){note('request-result',(error as Error).message+' Check My requests before retrying. A retry of this selection will not create a duplicate.','error');}
  finally{submitting=false;buttons();}
 });
-el('restart').addEventListener('click',()=>{if(submitting)return;el('slot-step').hidden=true;el('intake-form').hidden=false;el('intake-title').textContent='Review your details.';selected=null;void loadProfile();});
+el('restart').addEventListener('click',()=>{if(submitting)return;setStep(2);el('slot-step').hidden=true;el('intake-form').hidden=false;el('intake-title').textContent='Review your details.';selected=null;void loadProfile();});
 setInterval(()=>{void api('/api/visitor/demo-access',{}).catch(()=>{});},15000);
 void loadProfile();

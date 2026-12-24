@@ -5,9 +5,10 @@ export async function post(path:string,data:Record<string,unknown>) {
  return result;
 }
 export function field(id:string):HTMLInputElement {return document.getElementById(id) as HTMLInputElement;}
-export function message(id:string,text:string) {document.getElementById(id)!.textContent=text;}
+export type NoticeKind=''|'error'|'success';
+export function message(id:string,text:string,kind:NoticeKind='') {const e=document.getElementById(id)!;e.textContent=text;e.classList.add('notice');e.classList.toggle('error',kind==='error');e.classList.toggle('success',kind==='success');}
 export async function busy(button:HTMLButtonElement,action:()=>Promise<void>,resultId:string) {
  button.disabled=true;button.setAttribute('aria-busy','true');const text=button.textContent;button.textContent='Please wait…';
- try{await action();}catch(error){message(resultId,error instanceof Error?error.message:'Please try again.');}
+ try{await action();}catch(error){message(resultId,error instanceof Error?error.message:'Please try again.','error');}
  finally{button.disabled=false;button.removeAttribute('aria-busy');button.textContent=text;}
 }

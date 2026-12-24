@@ -19,7 +19,7 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
  function pageControls(){q<HTMLButtonElement>('[data-more-threads]').hidden=!inbox.next;q<HTMLButtonElement>('[data-more-visitors]').hidden=!inbox.visitorsNext;for(const name of ['threads','visitors'])q<HTMLButtonElement>(`[data-more-${name}]`).disabled=pageBusy||mutating;q('[data-page-notice]').textContent=`${inbox.threads.length} conversations loaded.${inbox.next?' Load more to find older conversations.':''} Filters search loaded conversations only.`;}
  const samples=sampleInbox();
  const endpoint=()=>`/api/${owner?'owner':'visitor'}/messages`;
- function status(text:string,error=false){notice.textContent=text;notice.classList.toggle('error',error);}
+ function status(text:string,error=false){notice.textContent=text;notice.classList.toggle('error',error);notice.classList.remove('success');}
  function draftKey(){return isNew?'new':selected?.id??'';}
  function remember(){const key=draftKey();if(key)drafts.set(key,{body:body.value,subject:subject.value,visitor:recipient.value});}
  function restore(){const d=drafts.get(draftKey());body.value=d?.body??'';subject.value=d?.subject??'';if(d?.visitor)recipient.value=d.visitor;}
@@ -44,6 +44,15 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
   // deliberate choice instead of silently addressing the draft to someone else.
   const option=el('option',previous&&!inbox.visitors.some(v=>v.id===previous)?'Choose a visitor — previous choice is not loaded':'Choose a visitor');option.value='';option.disabled=true;option.selected=true;recipient.insertBefore(option,recipient.firstChild);
   if(inbox.visitors.some(v=>v.id===previous))recipient.value=previous;
+  // A visitor can only write as themselves: never ask them to pick their own address.
+  const self=!owner&&inbox.visitors.length===1;if(self)recipient.value=inbox.visitors[0].id;
+  recipient.closest('label')!.hidden=self;roleCopy();
+ }
+ function roleCopy(){
+  q('[data-back]').textContent=owner?'← Visitor list':'← My conversations';
+  q('[data-visibility-hint]').textContent=owner?'Up to 2,000 characters. Your message will be visible to this visitor and all active owners.':'Up to 2,000 characters. Your message will be visible to the owners.';
+  search.placeholder=owner?'Email or subject':'Subject';
+  q('[data-sidebar]').setAttribute('aria-label',owner?'Visitors and conversations':'Your conversations');
  }
  async function more(which:'threads'|'visitors'){
   if(pageBusy||mutating)return;
@@ -112,10 +121,12 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
    // Keep owner email private on the visitor side, while distinguishing the author on the owner dashboard.
    const sender=entry.actor_role==='owner'?(owner?`Owner · ${entry.actor_label}`:'Owner'):(owner?entry.actor_label:'You');
    if(entry.kind!=='message'){li.className='message-event';li.textContent=`${sender} · ${labels[entry.kind]} · ${date.format(entry.created_at)} ET`;}
-   else{append(li,el('strong',sender),el('p',entry.body),el('small',date.format(entry.created_at)+' ET'));const reply=el('button','Reply in this thread','text-button');reply.type='button';reply.onclick=()=>body.focus();append(li,el('br'),reply);}
+   else{append(li,el('strong',sender),el('p',entry.body),el('small',date.format(entry.created_at)+' ET'));}
    append(ul,li);
   }
   append(history,ul);
+  // One thread per visitor: the heading below already names it.
+  threadList.hidden=inbox.threads.filter(t=>t.visitor_id===visitorId).length<2;
   const closePanel=q('[data-close-thread]');closePanel.replaceChildren();closePanel.hidden=!owner;
   if(owner){
    append(closePanel,el('h3',closed()?'Thread closed':'Close without sending a reply'),el('p',closed()?'This thread is already closed. A new message will reopen it.':'Use these only when no message needs to be sent. They do not send your draft. Send or clear any draft first.','hint'));
@@ -124,7 +135,7 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
   }append(closePanel,actions);}
  }
  function newConversation(){
-  if(mutating)return;q('[data-close-thread]').hidden=true;remember();++loading;selected=null;isNew=true;visitorId='';history.replaceChildren(el('h3','Start a new conversation'));threadList.replaceChildren();root.classList.add('has-selection');showComposer(true);restore();renderList();status('');subject.focus();
+  if(mutating)return;q('[data-close-thread]').hidden=true;remember();++loading;selected=null;isNew=true;visitorId='';history.replaceChildren(el('h3','Start a new conversation'));threadList.replaceChildren();threadList.hidden=false;root.classList.add('has-selection');showComposer(true);restore();renderList();status('');subject.focus();
  }
  async function send(action:string){
   if(mutating)return;
@@ -142,7 +153,7 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
    const result=demo?sampleSend(input):await request<{id:string}>('',input);
    saved=true;savedThreadToRefresh=result.id;pending.delete(beforeKey);
    if(action==='create'||action==='reply'){drafts.delete(beforeKey);body.value='';}
-   compose.hidden=true;await loadInbox();await selectThread(result.id);savedThreadToRefresh='';status(demo?'Saved in this sample tab only.':'Saved on the website.');
+   compose.hidden=true;await loadInbox();await selectThread(result.id);savedThreadToRefresh='';status(demo?'Saved in this sample tab only.':'Saved on the website.');notice.classList.add('success');notice.scrollIntoView({block:'nearest'});
   }catch(e){status(saved?'Saved on the website, but history could not refresh. Use Refresh messages.':(e as Error).message,true);}
   finally{mutating=false;root.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=false);body.readOnly=false;subject.readOnly=false;recipient.disabled=!isNew;q<HTMLButtonElement>('[data-new]').disabled=!inbox.visitors.length;updateCloseControls();pageControls();}
  }
