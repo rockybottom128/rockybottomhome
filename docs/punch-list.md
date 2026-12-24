@@ -69,7 +69,8 @@ without explicit recipient/send authorization.
 The visibility switch says Show punch list or Hide punch list and exposes its
 state to assistive technology. Activity is last in System and in its jump-menu
 group. Entry failures appear immediately below the input, retain the draft and
-receive focus. List refresh does not erase that entry feedback.
+receive focus. List refresh does not erase that entry feedback. If items save but the list
+cannot reload, the feedback says so and asks the owner to refresh, not resubmit.
 
 Capability checks detect absent migration-0013 tables without changing the
 database. Bulk submission and report preview are disabled with an explicit

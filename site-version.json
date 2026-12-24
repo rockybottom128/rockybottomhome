@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.6.8.0",
+  "version": "0.6.9.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "5acbb645028f215b991ca31df386b9c3c7fd6cef",
-    "version": "0.6.7.0",
+    "commit": "a21aeeb7be795830adac9c1edd24456aeccc6605",
+    "version": "0.6.8.0",
     "stage": "prelaunch"
   },
   "change": {
     "level": "update",
-    "reason": "Protect visitor verification email requests with scoped Turnstile checks and single-use proof enforcement"
+    "reason": "Polish visitor and owner interface: clearer feedback, booking confirmation, navigation and dashboard hierarchy"
   }
 }

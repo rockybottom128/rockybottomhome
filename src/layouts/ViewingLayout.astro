@@ -1,10 +1,20 @@
 ---
 import '../styles/viewings.css';
 import SiteVersion from '../components/SiteVersion.astro';
+import { runtime } from '../server/runtime';
+import { configured } from '../server/env';
+import { visitorDemoEnabled } from '../server/settings';
+import { getOwner } from '../server/owner-auth';
 interface Props { title: string }
 const { title } = Astro.props;
 const dashboardHeader=Astro.slots.has('dashboard-heading');
 const isOwnerPage = Astro.url.pathname === '/owner' || Astro.url.pathname.startsWith('/owner/');
+// The banner and navigation describe the live state; a lookup failure falls back to the cautious default.
+let bookingLive=false,signedInOwner=false;
+try{const env=runtime();if(configured(env,Astro.request)){bookingLive=await visitorDemoEnabled(env);if(isOwnerPage)signedInOwner=!!await getOwner(env,Astro.request);}}catch{/* keep defaults */}
+const path=Astro.url.pathname.replace(/\/+$/,'')||'/';
+const current=(href:string)=>path===href.replace(/\/+$/,'')?'page':undefined;
+const liveNotice='PRELAUNCH PREVIEW · Booking requests are real. Identity checks and home access remain simulated.';
 ---
 <!doctype html>
 <html lang="en" class:list={{'owner-dashboard-page':dashboardHeader}}>
@@ -19,8 +29,8 @@ const isOwnerPage = Astro.url.pathname === '/owner' || Astro.url.pathname.starts
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <div class:list={{'dashboard-top':dashboardHeader}} id={dashboardHeader?'dashboard-top':undefined}>
-    <div class="preview-notice">{dashboardHeader?'PRELAUNCH PREVIEW · Booking requests are real. Identity checks and home access remain simulated.':'DESIGN PREVIEW · Bookings, identity checks and home access are not yet enabled.'}</div>
-    <header class:list={['portal-header',{'dashboard-header':dashboardHeader}]}><a class="brand" href="/">R·B <span>ROCKY BOTTOM HOME</span></a>{dashboardHeader?<><slot name="dashboard-heading" /><slot name="dashboard-controls" /></>:<nav aria-label="Viewing navigation"><a href="/viewings">Plan a visit</a><a href="/viewings/status">My bookings</a><a href="/viewings/messages/">My messages</a>{isOwnerPage && <a href="/owner">Owner area</a>}</nav>}</header>
+    <div class="preview-notice" id="preview-notice">{dashboardHeader||bookingLive?liveNotice:'DESIGN PREVIEW · Bookings, identity checks and home access are not yet enabled.'}</div>
+    <header class:list={['portal-header',{'dashboard-header':dashboardHeader}]}><a class="brand" href="/">R·B <span>ROCKY BOTTOM HOME</span></a>{dashboardHeader?<><slot name="dashboard-heading" /><slot name="dashboard-controls" /></>:signedInOwner?<nav aria-label="Owner navigation"><a href="/owner/dashboard/" aria-current={current('/owner/dashboard')}>Dashboard</a><a href="/owner/availability/" aria-current={current('/owner/availability')}>Availability</a><a href="/owner/demo/" aria-current={current('/owner/demo')}>Workflow demo</a></nav>:<nav aria-label="Viewing navigation"><a href="/viewings" aria-current={current('/viewings')||current('/viewings/mls')||current('/viewings/demo')}>Request a viewing</a><a href="/viewings/status" aria-current={current('/viewings/status')}>My requests</a><a href="/viewings/messages/" aria-current={current('/viewings/messages')}>My messages</a>{isOwnerPage && <a href="/owner" aria-current={current('/owner')}>Owner area</a>}</nav>}</header>
     </div>
     <main id="main"><slot /></main>
     <footer><span>Rocky Bottom · Sunset, SC</span><a href="/">Return to the home</a><SiteVersion /></footer>

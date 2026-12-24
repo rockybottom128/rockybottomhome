@@ -28,3 +28,21 @@ html{scroll-padding-top:calc(var(--site-top-height, 150px) + 12px)}
   .site-top .brand small{font-size:8px}
   .site-top .button-small{max-width:150px;gap:8px;line-height:1.3}
 }
+
+/* UI polish: pinned header without the banner, focus, contrast, small text, tap targets. */
+.site-top{top:calc(-1 * var(--site-banner-height, 0px))}
+a:focus-visible,button:focus-visible,.photo-gallery:focus-visible,.full-home-details summary:focus-visible,.area-explorer summary:focus-visible,.area-content:focus-visible{outline-color:#2f5a48}
+.hero a:focus-visible,.contact-section a:focus-visible,.gallery-stage button:focus-visible,.area-photo button:focus-visible,dialog button:focus-visible{outline-color:var(--lime)}
+.home-section em,.gallery-section em,.location-section em{color:#56713f}
+nav a{padding:10px 4px}
+footer a{display:inline-block;padding:10px 0}
+.photo-credit a,.area-credit a{display:inline-block;padding:6px 0}
+@media(min-width:951px){.home-section>div:first-child{position:sticky;top:calc(var(--site-top-height, 110px) + 24px);align-self:start}}
+@media(max-width:680px){
+  .demo-banner,.demo-banner span{font-size:12px}
+  .site-top .brand small,.brand small{font-size:10px;letter-spacing:.08em}
+  .hero .eyebrow,.eyebrow,.area-explorer summary .eyebrow{font-size:12px}
+  .hero-photo figcaption,.photo-number{font-size:12px;letter-spacing:.04em}
+  .site-top nav{padding-top:2px}
+  footer a{padding:12px 0}
+}
