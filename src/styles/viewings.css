@@ -35,6 +35,7 @@
 .notice:empty{display:none}
 .notice.error,.message-notice.error{background:#fff1e9;border-left:4px solid #8b3025;color:#7a2a20}
 .notice.success,.message-notice.success,.punch-feedback.success{background:#e4efdc;border-left:4px solid #2f6b3f;color:#1f4a2c}
+.notice.warning{background:#fff1dc;border-left:4px solid #94651c}
 .message-notice.success{padding:12px;border-radius:5px}
 .confirmation h3{margin:0 0 6px;font:24px/1.2 Georgia,serif}
 .confirmation .button{margin-top:6px}

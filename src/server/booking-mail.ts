@@ -53,6 +53,10 @@ export async function deliverBookingEmail(env:AppEnv,id:string,send:Sender){
  const saved=await env.DB.prepare("UPDATE email_outbox SET status='sent',provider_message_id=?,sent_at=? WHERE id=? AND status='sending' AND recovery_revision=0 AND attempted_at=?").bind(receipt,Date.now(),id,claimed.attempted_at).run();
  return saved.meta.changes===1?'sent':(await env.DB.prepare('SELECT status FROM email_outbox WHERE id=?').bind(id).first<{status:string}>())?.status??'unavailable';
 }
+/** Local test delivery saves a row instead of contacting a provider; its receipt says so. */
+export async function deliveredLocally(env:AppEnv,id:string){
+ return (await env.DB.prepare("SELECT provider_message_id FROM email_outbox WHERE id=? AND status='sent'").bind(id).first<{provider_message_id:string|null}>())?.provider_message_id==='local-test';
+}
 export async function bookingEmails(env:AppEnv,bookingIds:string[]){
  const emails:BookingEmail[]=[];
  for(let i=0;i<bookingIds.length;i+=90){

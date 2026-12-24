@@ -4,7 +4,7 @@ import {configured,body,json} from '../../../server/env';
 import {getVisitor} from '../../../server/visitor-auth';
 import {visitorDemoEnabled} from '../../../server/settings';
 import {visitorBookings,requestBooking,changeBooking,BookingConflict} from '../../../server/bookings';
-import {deliverBookingEmail} from '../../../server/booking-mail';
+import {deliverBookingEmail,deliveredLocally} from '../../../server/booking-mail';
 import {sendMail} from '../../../server/mail';
 export const prerender=false;
 const handle:APIRoute=async({request})=>{
@@ -17,9 +17,10 @@ const handle:APIRoute=async({request})=>{
   if(input.action==='request')return json(await requestBooking(env,visitor.id,input));
   if(input.action==='cancel'){
    const result=await changeBooking(env,{visitorId:visitor.id},input);
-   let emailStatus='unknown';
+   let emailStatus='unknown',localTest=false;
    try{emailStatus=await deliverBookingEmail(env,result.emailId,(to,subject,text,key)=>sendMail(env,to,subject,text,'booking',key));}catch{}
-   return json({id:result.id,status:result.status,emailStatus});
+   if(emailStatus==='sent')try{localTest=await deliveredLocally(env,result.emailId);}catch{/* Label only; the delivery status above stands. */}
+   return json({id:result.id,status:result.status,emailStatus,localTest});
   }
   return json({error:'Invalid booking action.'},400);
  }catch(error){

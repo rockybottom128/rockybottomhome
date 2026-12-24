@@ -250,7 +250,7 @@ try {
  assert.equal((await post('/api/owner/bookings',messageInput,visitorCookie)).status,401);
  assert.equal((await post('/api/owner/bookings',messageInput,secondCookie)).status,401);
  assert.equal((await post('/api/owner/bookings',messageInput,ownerCookie,'https://attacker.invalid')).status,400);
- const messageResponse=await post('/api/owner/bookings',messageInput,ownerCookie);assert.equal(messageResponse.status,200);const sentMessage=await messageResponse.json();assert.equal(sentMessage.emailStatus,'sent');
+ const messageResponse=await post('/api/owner/bookings',messageInput,ownerCookie);assert.equal(messageResponse.status,200);const sentMessage=await messageResponse.json();assert.equal(sentMessage.emailStatus,'sent');assert.equal(sentMessage.localTest,true);
  const retryMail={action:'send-email',email_id:sentMessage.emailId};
  assert.equal((await post('/api/owner/bookings',retryMail,visitorCookie)).status,401);
  assert.equal((await post('/api/owner/bookings',retryMail,ownerCookie,'https://attacker.invalid')).status,400);

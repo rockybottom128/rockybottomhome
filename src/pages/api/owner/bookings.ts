@@ -3,7 +3,7 @@ import {runtime} from '../../../server/runtime';
 import {configured,body,json} from '../../../server/env';
 import {getOwner} from '../../../server/owner-auth';
 import {changeBooking,BookingConflict} from '../../../server/bookings';
-import {deliverBookingEmail,queueOwnerMessage,MessageConflict} from '../../../server/booking-mail';
+import {deliverBookingEmail,deliveredLocally,queueOwnerMessage,MessageConflict} from '../../../server/booking-mail';
 import {sendMail} from '../../../server/mail';
 import {limit,RateLimitError} from '../../../server/rate-limit';
 export const prerender=false;
@@ -20,9 +20,10 @@ export const POST:APIRoute=async({request})=>{
    if(typeof input.email_id!=='string'||input.email_id.length>64)return json({error:'Invalid email action.'},400);
    result={emailId:input.email_id};
   }else result=await changeBooking(env,{ownerId:owner.id},input);
-  let emailStatus='unknown';
+  let emailStatus='unknown',localTest=false;
   try{emailStatus=await deliverBookingEmail(env,result.emailId,(to,subject,text,key)=>sendMail(env,to,subject,text,'booking',key));}catch{/* Saved action remains authoritative; the dashboard shows recovery status. */}
-  return json({...result,emailStatus});
+  if(emailStatus==='sent')try{localTest=await deliveredLocally(env,result.emailId);}catch{/* Label only; the delivery status above stands. */}
+  return json({...result,emailStatus,localTest});
  }catch(error){
   if(error instanceof RateLimitError)return json({error:error.message},429);
   if(error instanceof BookingConflict||error instanceof MessageConflict)return json({error:error.message},409);

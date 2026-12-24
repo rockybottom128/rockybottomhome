@@ -9,6 +9,8 @@ const bulk=get<HTMLInputElement>('punch-bulk'),labels=get<HTMLTextAreaElement>('
 const duplicateChoice=get('punch-duplicate-choice'),allowDuplicates=get<HTMLInputElement>('punch-allow-duplicates');
 const create=get<HTMLFormElement>('punch-create'),newName=get<HTMLInputElement>('punch-label'),notice=get('punch-result');
 let data:Data={items:[],hasMore:false,openCount:0,bulkAvailable:false,reportsAvailable:false},offset=0,sort:Sort='created',direction='desc',includeCompleted=false,busy=false,requestId=crypto.randomUUID();
+// Text left beside the entry box when items saved but the list could not reload.
+let savedWithoutRefresh='';
 let editing:{id:string;revision:number;value:string}|null=null;
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;}
 function append(parent:Node,...children:Node[]){for(const child of children)parent.appendChild(child);}
@@ -31,13 +33,14 @@ async function load(){
  const response=await fetch('/api/owner/punch-list?'+q,{credentials:'same-origin',cache:'no-store'}),value=await response.json() as Data & {error?:string};
  if(!response.ok)throw Error(value.error||'Unable to load punch list.');
  data=value;get('report-mail-mode').textContent=reportModeNotice(data.deliveryMode??'unavailable');get('report-send').textContent=data.deliveryMode==='test'?'Save local test report (no email)':'Send report';const setup=get('punch-setup');setup.hidden=data.bulkAvailable&&data.reportsAvailable;setup.textContent=setup.hidden?'':data.setupMessage||'New punch-list features are not available yet. Single-item entry still works.';const reportSetup=get('report-setup');reportSetup.hidden=data.reportsAvailable;reportSetup.textContent=data.reportsAvailable?'':data.setupMessage||'Email reports are not available yet.';document.querySelectorAll<HTMLElement>('[data-punch-open-count]').forEach(counter=>counter.textContent=String(data.openCount));if(!data.items.length&&offset>0){offset=Math.max(0,offset-50);return load();}render();
+ if(savedWithoutRefresh){const feedback=get('punch-create-result');feedback.textContent=savedWithoutRefresh;feedback.classList.add('success');savedWithoutRefresh='';}
 }
 async function refresh(){if(busy)return;busy=true;controls();try{await load();notice.textContent='';}catch(e){notice.textContent=e instanceof Error?e.message:'Unable to load list.';}finally{busy=false;controls();}}
 async function save(input:Record<string,unknown>,after?:()=>void){
- if(busy)return;busy=true;controls();notice.textContent='Saving…';const feedback=get('punch-create-result');const creating=input.action==='create'||input.action==='bulk-create';feedback.classList.remove('success');if(creating)feedback.textContent='Saving…';let saved=false;
- try{await post('/api/owner/punch-list',input);saved=true;after?.();await load();notice.textContent=creating?'':'Saved.';if(creating){feedback.textContent='Items saved.';feedback.classList.add('success');}}
+ if(busy)return;busy=true;controls();notice.textContent='Saving…';const feedback=get('punch-create-result');const creating=input.action==='create'||input.action==='bulk-create';feedback.classList.remove('success');if(creating){feedback.textContent='Saving…';savedWithoutRefresh='';}let saved=false;const savedText=input.action==='bulk-create'?'Items saved.':'Item saved.';
+ try{await post('/api/owner/punch-list',input);saved=true;after?.();await load();notice.textContent=creating?'':'Saved.';if(creating){feedback.textContent=savedText;feedback.classList.add('success');}}
  catch(e){if(e instanceof Error&&'code' in e&&e.code==='PUNCH_DUPLICATES')duplicateChoice.hidden=false;notice.textContent=saved?'Saved, but the list could not refresh. Select Refresh list.':(e instanceof Error?e.message:'Unable to confirm this change.')+(editing?' Your edit has been kept; cancel it before refreshing to check another owner’s changes.':'');}
- finally{busy=false;controls();if(creating&&!saved){feedback.textContent=notice.textContent+' Your entry is still in the box.';feedback.focus();feedback.scrollIntoView({block:'center',behavior:'smooth'});}}
+ finally{busy=false;controls();if(creating&&feedback.textContent==='Saving…'){if(saved)savedWithoutRefresh=savedText;feedback.textContent=saved?savedText+' The list could not refresh. Select Refresh list to see the change. Do not add it again.':notice.textContent+' Your entry is still in the box.';feedback.focus();feedback.scrollIntoView({block:'center',behavior:'smooth'});}}
 }
 function icon(symbol:string,label:string,callback:()=>void){const b=el('button',symbol);b.type='button';b.className='punch-icon';b.setAttribute('aria-label',label);b.title=label;b.addEventListener('click',callback);return b;}
 function render(){
