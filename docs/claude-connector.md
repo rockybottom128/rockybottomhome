@@ -15,7 +15,7 @@ Owners can connect Claude to the owner dashboard. Claude can read the dashboard 
 ## Changes
 
 - **Direct, because they can be undone:** `add_punch_items`, `update_punch_item`, `add_availability`, `update_availability`, `remove_availability`, `close_conversation`.
-- **With a confirmation:** `approve_showing`, `cancel_showing`, `send_visitor_message`, `retry_booking_email`, `send_punch_report`, `set_visitor_booking`, `change_visitor_access`. `preview_action` returns exactly what would happen and a confirmation. It works once, for 10 minutes, for that connection, action, details and current state. Anything different is refused with nothing done.
+- **With a confirmation:** `approve_showing`, `cancel_showing`, `send_visitor_message`, `retry_booking_email`, `send_punch_report`, `set_visitor_booking`, `change_visitor_access`. `preview_action` returns exactly what would happen and a confirmation. It works once, for 10 minutes, for that connection, action and arguments, and for the ID and revision of each record it acts on. Every confirmed tool names those records in `target`, because two records can have identical previews. Anything different is refused with nothing done.
 - A confirmation proves that the action matches the preview. It does not prove that a person said yes. These tools are marked destructive so that Claude asks first, unless the owner chose to always allow them.
 - **Only in the dashboard:** inviting and removing owners, passwords, recording the outcome of an uncertain email, reports to addresses that are not owners, and removing Claude's connections.
 - Changes use the same functions and rate limits as the dashboard, plus a limit of 30 changes a minute per owner.

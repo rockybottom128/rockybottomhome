@@ -37,7 +37,7 @@ const stillCurrent=`payload_json IS NOT NULL AND created_at IS NOT NULL
     OR (email_outbox.kind='followup' AND b.status IN ('requested','approved') AND b.starts_at>?)))`;
 /** What a retry would send, to whom, and whether it can still be sent. */
 export async function readBookingEmail(env:AppEnv,id:string,now=Date.now()){
- return env.DB.prepare(`SELECT status,kind,booking_id,payload_json,(${stillCurrent}) AS is_current,(SELECT v.email_normalized FROM bookings b JOIN visitors v ON v.id=b.visitor_id WHERE b.id=email_outbox.booking_id AND v.email_verified_at IS NOT NULL) AS recipient FROM email_outbox WHERE id=?`).bind(now,now,id).first<{status:string;kind:string;booking_id:string;payload_json:string|null;is_current:number;recipient:string|null}>();
+ return env.DB.prepare(`SELECT status,kind,booking_id,booking_revision,payload_json,(${stillCurrent}) AS is_current,(SELECT v.email_normalized FROM bookings b JOIN visitors v ON v.id=b.visitor_id WHERE b.id=email_outbox.booking_id AND v.email_verified_at IS NOT NULL) AS recipient FROM email_outbox WHERE id=?`).bind(now,now,id).first<{status:string;kind:string;booking_id:string;booking_revision:number;payload_json:string|null;is_current:number;recipient:string|null}>();
 }
 /** Claim before sending. Never retry an attempted send whose acceptance is unknown. */
 export async function deliverBookingEmail(env:AppEnv,id:string,send:Sender){

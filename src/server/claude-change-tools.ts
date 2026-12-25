@@ -1,6 +1,6 @@
 import type {AppEnv} from './env.ts';
 import {actor,describeEmail,eastern,flag,readArguments,text,ToolError,visitor,weekdays,type Args,type Context,type Field,type Tool} from './claude-tool-kit.ts';
-import {confirmedChange,makeChange,offerConfirmation,type Change} from './claude-changes.ts';
+import {confirmedChange,makeChange,offerConfirmation,type Change,type ConfirmedChange} from './claude-changes.ts';
 import {conversationAction,ownerBookingAction,punchListAction,punchReportAction} from './owner-actions.ts';
 import {changeCalendar,readCalendar} from './availability.ts';
 import {bookingEmailText,readBookingEmail} from './booking-mail.ts';
@@ -15,8 +15,7 @@ import {validatePeriod,validDay,wallTime,type Period} from '../lib/viewings/avai
 // What Claude can change. A plan checks the request and describes the change
 // without making it; the same dashboard functions then make it. Changes that are
 // public, reach someone or cannot be undone also need a confirmed preview.
-type Plan=(context:Context,args:Args)=>Promise<Change>;
-type Definition={name:string;title:string;description:string;fields:Record<string,Field>;required?:string[];destructive?:boolean;outside?:boolean;plan:Plan};
+type Definition<C extends Change=Change>={name:string;title:string;description:string;fields:Record<string,Field>;required?:string[];destructive?:boolean;outside?:boolean;plan:(context:Context,args:Args)=>Promise<C>};
 const revision:Field={type:'integer',description:'The revision from the latest read, so a newer change is never overwritten.'};
 const quote=(value:string)=>`“${value}”`;
 const oneOf=(a:unknown,b:unknown)=>(a===undefined)!==(b===undefined);
@@ -115,7 +114,7 @@ const direct:Definition[]=[
   }},
 ];
 
-const confirmed:Definition[]=[
+const confirmed:Definition<ConfirmedChange>[]=[
  {name:'approve_showing',title:'Approve a showing',description:'Approve one pending showing request and email the visitor.',outside:true,
   fields:{request_id:text('The request_id from list_showings.'),revision},required:['request_id','revision'],
   plan:async({env,owner},{request_id,revision})=>{
@@ -123,7 +122,7 @@ const confirmed:Definition[]=[
    if(row.status!=='requested')throw new ToolError(`This request is ${row.status}, not pending.`);
    if(row.starts_at<=Date.now())throw new ToolError('This time has already started, so the request can no longer be approved.');
    if(row.validation_status!=='simulated_pass')throw new ToolError('This request has no completed check. Review it on the website.');
-   return {summary:'Approved a showing',detail:`${row.email_normalized} · ${time}`,
+   return {summary:'Approved a showing',detail:`${row.email_normalized} · ${time}`,target:{request:row.id,revision:row.revision},
     show:{what_happens:'The showing is approved and the visitor is emailed.',showing:time,visitor:person,warning:'Identity and agent checks are only simulated. Nobody has verified who this visitor is.',email_text:bookingEmailText('approved',row.starts_at,row.ends_at,'',env.APP_ORIGIN)},
     apply:async()=>({request_id:row.id,status:'approved',...emailed(await ownerBookingAction(env,owner.ownerId,{action:'approve',id:row.id,revision:row.revision,acknowledge_simulation:true}))})};
   }},
@@ -133,7 +132,7 @@ const confirmed:Definition[]=[
    const {row,time,person}=await showing(env,request_id,revision),words=String(reason).trim();
    if(words.length<5||/[\u0000-\u001f]/.test(words))throw new ToolError('Give a reason of 5 to 1000 characters on one line.');
    if(!['requested','approved'].includes(row.status)||row.ends_at<=Date.now())throw new ToolError('This showing is already canceled or has passed.');
-   return {summary:row.status==='requested'?'Declined a showing request':'Canceled an approved showing',detail:`${row.email_normalized} · ${time} · ${quote(words)}`,
+   return {summary:row.status==='requested'?'Declined a showing request':'Canceled an approved showing',detail:`${row.email_normalized} · ${time} · ${quote(words)}`,target:{request:row.id,revision:row.revision},
     show:{what_happens:'The showing is canceled for good and the visitor is emailed.',showing:time,current_status:row.status==='requested'?'pending':'approved',visitor:person,email_text:bookingEmailText('canceled',row.starts_at,row.ends_at,words,env.APP_ORIGIN)},
     apply:async()=>({request_id:row.id,status:'canceled',...emailed(await ownerBookingAction(env,owner.ownerId,{action:'cancel',id:row.id,revision:row.revision,reason:words}))})};
   }},
@@ -147,14 +146,14 @@ const confirmed:Definition[]=[
     const {thread,entries}=await conversationHistory(env,actor(owner),String(conversation_id));
     const to=(await env.DB.prepare('SELECT email_normalized FROM visitors WHERE id=?').bind(thread.visitor_id).first<{email_normalized:string}>())?.email_normalized??'unknown';
     const last=entries.filter(e=>e.kind==='message').at(-1);
-    return {summary:'Replied to a visitor',detail:`${to} · ${quote(thread.subject)}`,bind:thread.revision,
+    return {summary:'Replied to a visitor',detail:`${to} · ${quote(thread.subject)}`,target:{conversation:thread.id,revision:thread.revision},
      show:{what_happens:effect,visitor_email:to,subject:thread.subject,replying_to:last?{from:last.actor_role,text:last.body}:null,message:body,...(['resolved','external'].includes(thread.status)?{note:'This conversation is closed. Replying reopens it.'}:{})},
      apply:async key=>{await conversationAction(env,actor(owner),{action:'reply',thread_id:thread.id,revision:thread.revision,body,request_key:key});return {conversation_id:thread.id,revision:thread.revision+1,sent:true};}};
    }
    const to=await writableVisitor(env,String(visitor_id)),title=String(subject).trim();
    if(!to)throw new ToolError('A new conversation needs a verified visitor with a current showing, or one that ended less than 30 days ago.');
    if(!title)throw new ToolError('Give a subject.');
-   return {summary:'Started a conversation with a visitor',detail:`${to.email_normalized} · ${quote(title)}`,
+   return {summary:'Started a conversation with a visitor',detail:`${to.email_normalized} · ${quote(title)}`,target:{visitor:to.id},
     show:{what_happens:effect,visitor_email:to.email_normalized,subject:title,message:body},
     apply:async key=>({conversation_id:(await conversationAction(env,actor(owner),{action:'create',visitor_id:to.id,subject:title,body,request_key:key})).id,sent:true})};
   }},
@@ -167,7 +166,7 @@ const confirmed:Definition[]=[
    if(!['pending','failed'].includes(email.status))throw new ToolError(`This email does not need sending: ${describeEmail(email.status)}.`);
    if(!email.is_current||!email.recipient)throw new ToolError('This email no longer matches its showing, so it cannot be sent.');
    const {subject,text:words}=JSON.parse(email.payload_json!) as {subject:string;text:string};
-   return {summary:'Sent an unsent booking email',detail:`${email.recipient} · ${quote(subject)}`,
+   return {summary:'Sent an unsent booking email',detail:`${email.recipient} · ${quote(subject)}`,target:{email:email_id,status:email.status,request:email.booking_id,request_revision:email.booking_revision},
     show:{what_happens:'The visitor is emailed.',to:email.recipient,subject,email_text:words},
     apply:async()=>({email_id,...emailed(await ownerBookingAction(env,owner.ownerId,{action:'send-email',email_id}))})};
   }},
@@ -183,11 +182,11 @@ const confirmed:Definition[]=[
    if(report_id!==undefined){
     const report=await env.DB.prepare('SELECT id,items_json FROM punch_reports WHERE id=? AND actor_id=?').bind(report_id,owner.ownerId).first<{id:string;items_json:string}>();
     if(!report)throw new ToolError('Only the owner who prepared a report can send it, or it does not exist.');
-    const unsent=(await env.DB.prepare("SELECT recipient,owner_id FROM punch_report_deliveries WHERE report_id=? AND status IN ('pending','failed') ORDER BY recipient").bind(report.id).all<{recipient:string;owner_id:string|null}>()).results;
+    const unsent=(await env.DB.prepare("SELECT id,recipient,owner_id FROM punch_report_deliveries WHERE report_id=? AND status IN ('pending','failed') ORDER BY recipient").bind(report.id).all<{id:string;recipient:string;owner_id:string|null}>()).results;
     if(!unsent.length)throw new ToolError('Nothing in this report is waiting to be sent.');
     if(unsent.some(d=>!d.owner_id))throw new ToolError('This report goes to an address that is not an owner. Send it on the website.');
     const to=unsent.map(d=>d.recipient);
-    return {summary:'Emailed a punch-list report',detail:to.join(', '),show:{what_happens:effect,to,...names(JSON.parse(report.items_json) as ReportItem[])},apply:()=>send(report.id)};
+    return {summary:'Emailed a punch-list report',detail:to.join(', '),target:{report:report.id,deliveries:unsent.map(d=>[d.id,d.owner_id])},show:{what_happens:effect,to,...names(JSON.parse(report.items_json) as ReportItem[])},apply:()=>send(report.id)};
    }
    const accounts=await currentOwners(env);
    const chosen=[...new Set((owners as string[]).map(email=>email.trim().toLowerCase()))].map(email=>{const found=accounts.find(o=>o.email_normalized===email);if(!found)throw new ToolError(`${email} is not an owner account. Use addresses from list_owners.`);return found;});
@@ -195,7 +194,7 @@ const confirmed:Definition[]=[
    const items=(await readPunchList(env,owner.ownerId,new URLSearchParams(options),true)).items as ReportItem[];
    if(!items.length)throw new ToolError('No items match, so there is nothing to send.');
    const to=chosen.map(o=>o.email_normalized);
-   return {summary:'Emailed a punch-list report',detail:`${to.join(', ')} · ${plural(items.length,'item')}`,bind:[options,items.map(i=>[i.id,i.revision])],
+   return {summary:'Emailed a punch-list report',detail:`${to.join(', ')} · ${plural(items.length,'item')}`,target:{owners:chosen.map(o=>o.id),options,items:items.map(i=>[i.id,i.revision])},
     show:{what_happens:effect,to,contents:options.includeCompleted==='true'?'open and completed items':'open items only',...names(items)},
     apply:async key=>{await punchReportAction(env,owner.ownerId,{action:'prepare',id:key,owners:chosen.map(o=>o.id),custom:'',...options,timeZone:'America/New_York'});return send(key);}};
   }},
@@ -204,7 +203,7 @@ const confirmed:Definition[]=[
   plan:async({env,owner},{state})=>{
    const current=await visitorDemoEnabled(env)?'on':'off';
    if(current===state)throw new ToolError(`Visitor booking is already ${state}.`);
-   return {summary:`Turned visitor booking ${state}`,
+   return {summary:`Turned visitor booking ${state}`,target:{visitor_booking:current},
     show:{what_happens:state==='on'?'Visitors whose email the rules allow can verify their address and request showings on the public website.':'Visitors can no longer verify an email, request or cancel showings, or read messages on the website. Existing showings stay on the calendar.',now:current,after:state},
     apply:async()=>{await setVisitorDemo(env,owner.ownerId,state==='on');return {visitor_booking:state};}};
   }},
@@ -220,19 +219,19 @@ const confirmed:Definition[]=[
    if(change==='filter'){
     const on=args.global_filter==='on';
     if(on===rules.globalFilter)throw new ToolError(`The global filter is already ${args.global_filter}.`);
-    return {summary:`Turned the global visitor email filter ${args.global_filter}`,bind:rules.revision,
+    return {summary:`Turned the global visitor email filter ${args.global_filter}`,target:{rules_revision:rules.revision},
      show:{what_happens:on?'Only addresses with an allow rule can verify and request showings.':'Anyone without a block rule can verify an email address and request showings.',now:on?'off':'on',after:args.global_filter},
      apply:async()=>({global_filter:args.global_filter,...await save({action:'filter',globalFilter:on})})};
    }
    const before=change==='add'?null:rules.entries.find(e=>e.id===args.rule_id);
    if(before===undefined)throw new ToolError('There is no rule with that ID. Call get_visitor_access again.');
-   if(change==='remove')return {summary:'Removed a visitor email rule',detail:name(before!),bind:rules.revision,
+   if(change==='remove')return {summary:'Removed a visitor email rule',detail:name(before!),target:{rule:before!.id,rules_revision:rules.revision},
     show:{what_happens:'This rule is removed. It can be added again.',rule:name(before!),global_filter:rules.globalFilter?'on':'off',note:rules.globalFilter?'With the global filter on, addresses with no rule are refused.':'With the global filter off, addresses with no rule are accepted.'},
     apply:async()=>({removed:name(before!),...await save({action:'remove',id:before!.id})})};
    const entry={...validateAllowlistEntry(args.kind,args.value),policy:before?.policy??String(args.policy)};
    if(rules.entries.some(e=>e.id!==before?.id&&e.policy===entry.policy&&e.kind===entry.kind&&e.value===entry.value))throw new ToolError('That domain or email is already listed.');
    if(before&&before.kind===entry.kind&&before.value===entry.value)throw new ToolError('That is what the rule already says.');
-   return {summary:before?'Changed a visitor email rule':'Added a visitor email rule',detail:(before?name(before)+' → ':'')+name(entry),bind:rules.revision,
+   return {summary:before?'Changed a visitor email rule':'Added a visitor email rule',detail:(before?name(before)+' → ':'')+name(entry),target:{rule:before?.id??null,rules_revision:rules.revision},
     show:{what_happens:entry.policy==='allow'?'Matching visitors can verify an email address and request showings.':'Matching visitors are refused, unless an allow rule also matches.',...(before?{before:name(before)}:{}),after:name(entry),note:order},
     apply:async()=>({saved:name(entry),...await save({action:before?'update':'add',...(before?{id:before.id}:{}),...entry})})};
   }},
@@ -243,13 +242,13 @@ const preview:Tool={name:'preview_action',title:'Preview a change',description:'
  fields:{action:text('The action to preview.',confirmed.map(t=>t.name)),details:{type:'object',description:'The action’s own fields, for example {"request_id":"…","revision":1}.'}},required:['action','details'],
  run:async(context,{action,details})=>{
   const definition=confirmed.find(t=>t.name===action)!;
-  const change=await definition.plan(context,readArguments(definition,details));
-  return {action,preview:change.show,confirmation:await offerConfirmation(context.env,context.owner,definition.name,change),next_step:'Show this to the owner and ask for a clear yes. Without it, do not call the action.'};
+  const given=readArguments(definition,details),change=await definition.plan(context,given);
+  return {action,preview:change.show,confirmation:await offerConfirmation(context.env,context.owner,definition.name,given,change),next_step:'Show this to the owner and ask for a clear yes. Without it, do not call the action.'};
  }};
 export const changeTools:Tool[]=[
  ...direct.map(({plan,destructive,outside,...tool}):Tool=>({...tool,changes:{destructive,outside},run:async(context,args)=>makeChange(context.env,context.owner,tool.name,await plan(context,args))})),
  preview,
  ...confirmed.map(({plan,outside,...tool}):Tool=>({...tool,description:tool.description+' Needs a confirmation: call preview_action first, show the owner the preview and wait for a clear yes.',changes:{destructive:true,outside},
   fields:{...tool.fields,confirmation},required:[...(tool.required??[]),'confirmation'],
-  run:async(context,{confirmation,...args})=>confirmedChange(context.env,context.owner,tool.name,String(confirmation),()=>plan(context,args))})),
+  run:async(context,{confirmation,...args})=>confirmedChange(context.env,context.owner,tool.name,args,String(confirmation),()=>plan(context,args))})),
 ];

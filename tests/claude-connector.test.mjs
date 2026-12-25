@@ -324,6 +324,31 @@ test('a confirmation works once, for the same connection, action, details and st
   db.exec('DELETE FROM claude_connections');assert.equal(count(db,'claude_confirmations'),0);assert.equal(log(db).length,1,'The log outlives the connection');
  }finally{db.close();}
 });
+test('a confirmation never reaches another record, even one whose preview looks the same',async()=>{
+ const {db}=setupChanges();try{
+  const {access_token:token}=await connect();
+  // Twins: same visitor, text, status and revision. Only the IDs differ.
+  db.exec("INSERT INTO conversation_threads(id,visitor_id,subject,status,created_at,updated_at,creator_role,creator_id,request_key) VALUES ('c2','v','Parking','needs_owner',1,1,'visitor','v','k2');INSERT INTO conversation_entries(id,thread_id,actor_role,actor_id,actor_label,kind,body,created_at,thread_revision,request_key,request_signature) VALUES ('e2','c2','visitor','v','visitor@example.com','message','Where do we park?',1,1,'k2','s')");
+  db.exec("INSERT INTO visitors(id,email_normalized,email_verified_at,created_at) VALUES ('w','second@example.com',1,1);UPDATE bookings SET status='approved'");
+  const letter=JSON.stringify({subject:'Fixture',text:'Same words'});
+  for(const id of ['m1','m2'])db.prepare("INSERT INTO email_outbox(id,booking_id,booking_revision,kind,deduplication_key,due_at,status,payload_json,created_at) VALUES (?,'r',1,'followup',?,0,'failed',?,1)").run(id,id,letter);
+  const items=JSON.stringify([{id:'t',label:'Fix gate',created_at:1,completed_at:null,revision:1,creator_email:'a@example.com',completed_email:null}]);
+  for(const id of ['r1','r2']){db.prepare("INSERT INTO punch_reports VALUES (?,'a',1,?,?)").run(id,JSON.stringify({sort:'created',direction:'desc',includeCompleted:'false',timeZone:'America/New_York'}),items);db.prepare("INSERT INTO punch_report_deliveries(id,report_id,recipient,owner_id,include_attribution) VALUES (?,?,'b@example.com','b',1)").run('d-'+id,id);}
+  for(const [action,first,second,rest] of [['send_visitor_message',{conversation_id:'c'},{conversation_id:'c2'},{message:'By the barn.'}],['retry_booking_email',{email_id:'m1'},{email_id:'m2'},{}],['send_punch_report',{report_id:'r1'},{report_id:'r2'},{}]]){
+   const shown=await Promise.all([first,second].map(target=>tool(token,'preview_action',{action,details:{...target,...rest}})));
+   assert.deepEqual(shown[0].preview,shown[1].preview,action+' previews look the same');
+   for(const [target,other] of [[first,1],[second,0]])await refusedWith(tool(token,action,{...target,...rest,confirmation:shown[other].confirmation}),/differ from the preview/,action);
+  }
+  assert.equal(count(db,'conversation_entries'),2);assert.equal(mailbox.length,0);assert.equal(log(db).length,0);
+  // The same address on a new account, or a recipient changed after the preview, is also a different target.
+  await tool(token,'add_punch_items',{names:['Paint door']});
+  const report={owners:['b@example.com']},toOwner=(await tool(token,'preview_action',{action:'send_punch_report',details:report})).confirmation;
+  db.exec("UPDATE owner_accounts SET status='removed',email_normalized='old@example.com' WHERE id='b';INSERT INTO owner_accounts VALUES ('b2','b@example.com','auth-b2','active',3)");
+  await refusedWith(tool(token,'send_punch_report',{...report,confirmation:toOwner}),/differ from the preview/);assert.equal(mailbox.length,0);
+  const pending=(await tool(token,'preview_action',{action:'send_visitor_message',details:{conversation_id:'c',message:'By the barn.'}})).confirmation;
+  assert.equal((await tool(token,'send_visitor_message',{message:'By the barn.',conversation_id:'c',confirmation:pending})).sent,true,'The previewed record itself works, in any argument order');
+ }finally{db.close();}
+});
 test('showings are approved and canceled with the email that was previewed',async()=>{
  const {db}=setupChanges();try{
   const {access_token:token}=await connect();
