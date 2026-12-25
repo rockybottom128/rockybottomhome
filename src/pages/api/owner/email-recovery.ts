@@ -2,15 +2,16 @@ import type {APIRoute} from 'astro';
 import {runtime} from '../../../server/runtime';
 import {configured,body,json} from '../../../server/env';
 import {getOwner} from '../../../server/owner-auth';
-import {limit,RateLimitError} from '../../../server/rate-limit';
-import {recoveryList,recoveryHistory,reviewEmail,RecoveryValidation,RecoveryConflict} from '../../../server/email-recovery';
+import {emailReviewAction} from '../../../server/owner-actions';
+import {RateLimitError} from '../../../server/rate-limit';
+import {recoveryList,recoveryHistory,RecoveryValidation,RecoveryConflict} from '../../../server/email-recovery';
 export const prerender=false;
 const route:APIRoute=async({request,url})=>{
  const env=runtime();if(!configured(env,request))return json({error:'Email review unavailable.'},503);
  try{
   const input=request.method==='POST'?await body(request,env):null;
   const owner=await getOwner(env,request);if(!owner)return json({error:'Active owner sign-in required.'},401);
-  if(input){await limit(env,'email-review:'+owner.id,30,60000);return json(await reviewEmail(env,owner.id,input));}
+  if(input)return json(await emailReviewAction(env,owner.id,input));
   if(url.searchParams.has('id'))return json({history:await recoveryHistory(env,owner.id,url.searchParams.get('kind'),url.searchParams.get('id'))});
   return json(await recoveryList(env,owner.id));
  }catch(e){

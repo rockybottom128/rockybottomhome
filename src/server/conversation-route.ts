@@ -4,8 +4,9 @@ import {configured,body,json} from './env';
 import {getOwner} from './owner-auth';
 import {getVisitor} from './visitor-auth';
 import {visitorDemoEnabled} from './settings';
-import {limit,RateLimitError} from './rate-limit';
-import {conversationInbox,conversationHistory,changeConversation,ConversationConflict} from './conversations';
+import {conversationAction} from './owner-actions';
+import {RateLimitError} from './rate-limit';
+import {conversationInbox,conversationHistory,ConversationConflict} from './conversations';
 export function conversationRoute(role:'owner'|'visitor'):APIRoute{return async({request,url})=>{
  const env=runtime();if(!configured(env,request))return json({error:'Messaging unavailable.'},503);
  try{
@@ -14,7 +15,7 @@ export function conversationRoute(role:'owner'|'visitor'):APIRoute{return async(
   const user=role==='owner'?await getOwner(env,request):await getVisitor(env,request);
   if(!user)return json({error:role==='owner'?'Active owner sign-in required.':'Verify your email to read messages.'},401);
   const actor={role,id:user.id};
-  if(input){await limit(env,`conversation:${role}:${user.id}`,30,60000);return json(await changeConversation(env,actor,input));}
+  if(input)return json(await conversationAction(env,actor,input));
   const thread=url.searchParams.get('thread');
   if(thread&&thread.length>64)return json({error:'Invalid conversation.'},400);
   return json(thread?await conversationHistory(env,actor,thread,url.searchParams.get('before')):await conversationInbox(env,actor,url.searchParams));
