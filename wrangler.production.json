@@ -26,6 +26,7 @@
   "vars": {
     "APP_ORIGIN": "https://rockybottomhome.com",
     "AUTH_ENABLED": "true",
+    "CONNECTOR_ENABLED": "false",
     "MAIL_MODE": "resend",
     "MAIL_FROM": "bookings@notify.rockybottomhome.com",
     "MAIL_REPLY_TO": "bookings@rockybottomhome.com",

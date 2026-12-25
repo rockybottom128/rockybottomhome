@@ -6,7 +6,7 @@ import { secureResponse } from './server/security-headers';
 import { maybeCleanupExpiredRecords } from './server/expired-records';
 export const onRequest=defineMiddleware(async(context,next)=>{
  const path=context.url.pathname.replace(/\/$/,'');
- if(path.startsWith('/owner') || path.startsWith('/api/') || path.startsWith('/viewings')) {
+ if(path.startsWith('/owner') || path.startsWith('/api/') || path.startsWith('/viewings') || path.startsWith('/oauth/') || path==='/mcp') {
   const env=runtime();
   if(configured(env,context.request))waitUntil(maybeCleanupExpiredRecords(env));
   // Owner UI is always server-rendered; unconfigured services fail closed.
