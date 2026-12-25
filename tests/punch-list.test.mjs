@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
 import {fixture} from './helpers/d1.mjs';
 import {changePunchList,readPunchList,PunchError,PunchValidationError} from '../src/server/punch-list.ts';
+import {readActivity} from '../src/server/activity.ts';
 function setup(){const f=fixture();f.db.exec("INSERT INTO owner_accounts(id,email_normalized,status,created_at) VALUES ('a','a@example.com','active',1),('b','b@example.com','active',1),('removed','removed@example.com','removed',1)");return f;}
 const item=(label='Repair latch')=>({action:'create',id:crypto.randomUUID(),label});
 const change=(action,id,revision)=>({action,id,revision});
@@ -83,5 +84,38 @@ test('migration preserves existing names, creation and completion, retaining ret
  db.exec("INSERT INTO owner_accounts(id,email_normalized,status,created_at) VALUES ('a','a@example.com','active',1); INSERT INTO punch_items VALUES ('one','Existing','Old description','general','a','a',100,200,NULL,3),('two','Finished','History','general','a','a',100,300,300,4)");
  db.exec(readFileSync('migrations/0012_simple_punch_list.sql','utf8'));
  const open=db.prepare("SELECT * FROM punch_tasks WHERE id='one'").get(),done=db.prepare("SELECT * FROM punch_tasks WHERE id='two'").get();assert.equal(open.label,'Existing');assert.equal(open.created_at,100);assert.equal(open.completed_by,null);assert.equal(done.completed_by,'a');assert.equal(done.completed_at,300);assert.equal(done.revision,4);assert.equal(db.prepare("SELECT description FROM punch_items WHERE id='one'").get().description,'Old description');
+ }finally{db.close();}
+});
+test('every saved change appears once in the activity log; repeats and rejected changes do not',async()=>{
+ const {db,env}=setup();try{
+  const i=item('Repair latch');
+  await changePunchList(env,'a',i);await changePunchList(env,'a',i);
+  await assert.rejects(changePunchList(env,'b',{...i,label:'Other'}),PunchError);
+  await changePunchList(env,'b',{...change('edit',i.id,1),label:'Fix gate latch'});
+  await changePunchList(env,'b',{...change('edit',i.id,2),label:'Fix gate latch'});
+  await Promise.allSettled(['a','b'].map(o=>changePunchList(env,o,change('complete',i.id,3))));
+  await assert.rejects(changePunchList(env,'a',change('complete',i.id,4)),PunchError);
+  await assert.rejects(changePunchList(env,'a',change('reopen',i.id,1)),PunchError);
+  await changePunchList(env,'a',change('reopen',i.id,4));
+  const bulk={action:'bulk-create',id:crypto.randomUUID(),labels:'One\nTwo\nThree'};
+  await changePunchList(env,'b',bulk);await changePunchList(env,'b',bulk);
+  await assert.rejects(changePunchList(env,'b',{...bulk,id:crypto.randomUUID()}),PunchError);
+  await changePunchList(env,'a',{action:'bulk-create',id:crypto.randomUUID(),labels:'Four'});
+  const log=(await readActivity(env)).map(x=>[x.title,x.detail,x.actor]);
+  const only=title=>log.filter(x=>x[0]===title);
+  assert.equal(log.length,6);
+  assert.deepEqual(only('Punch list item added'),[['Punch list item added','Fix gate latch','a@example.com']]);
+  assert.deepEqual(only('Punch list item renamed'),[['Punch list item renamed','Fix gate latch','b@example.com']]);
+  assert.equal(only('Punch list item completed').length,1);
+  assert.deepEqual(only('Punch list item reopened'),[['Punch list item reopened','Fix gate latch','a@example.com']]);
+  assert.deepEqual(only('Punch list items added').map(x=>x.slice(1)).sort(),[['1 item','a@example.com'],['3 items','b@example.com']]);
+ }finally{db.close();}
+});
+test('a change that cannot be saved leaves no activity entry',async()=>{
+ const {db,env}=setup();try{
+  const i=item();await changePunchList(env,'a',i);
+  db.exec("CREATE TRIGGER refuse BEFORE UPDATE ON punch_tasks BEGIN SELECT RAISE(ABORT,'refused'); END");
+  await assert.rejects(changePunchList(env,'a',change('complete',i.id,1)));
+  assert.deepEqual((await readActivity(env)).map(x=>x.title),['Punch list item added']);
  }finally{db.close();}
 });

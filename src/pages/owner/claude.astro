@@ -21,7 +21,7 @@ const time=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyl
 <p id="claude-result" role="status"></p>
 <p class="hint">Times are Eastern. Every owner can see and remove every connection. Removing one ends its access at once. A connection also ends when its owner resets their password or is removed, after 30 days without use, or after 90 days.</p></section>
 <section class="card"><h2>Connect Claude</h2>
-{enabled?<><ol><li>In Claude on the web or a computer, open Settings, then Connectors, and add a custom connector.</li><li>Enter this address: <code>{address}</code></li><li>Sign in here with your owner account and choose Connect Claude.</li></ol><p class="hint">Claude never sees your password. Visitor details it reads become part of your Claude conversation.</p></>:<p>Connecting Claude is switched off on this site. No connection can be used while it is off.</p>}
+{enabled?<><ol><li>In Claude on the web or a computer, open Customize, then Connectors, and add a custom connector.</li><li>Enter this address: <code>{address}</code></li><li>Sign in here with your owner account and choose Connect Claude.</li></ol><p class="hint">Claude never sees your password. Visitor details it reads become part of your Claude conversation.</p></>:<p>Connecting Claude is switched off on this site. No connection can be used while it is off.</p>}
 </section></div>
 <script>import '../../scripts/claude-connections';</script>
 </ViewingLayout>

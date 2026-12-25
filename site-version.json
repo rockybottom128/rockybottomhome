@@ -9,6 +9,6 @@
   },
   "change": {
     "level": "feature",
-    "reason": "Let owners connect Claude to read the owner dashboard, with an approval page and a page to remove connections"
+    "reason": "Record punch list changes in the activity log"
   }
 }

@@ -8,6 +8,10 @@ All reads and writes require an active-owner session. Existing same-origin and J
 
 Item names must be a single printable line. Create, edit, and bulk entry reject tabs, control characters, and Unicode line/paragraph separators before trimming; bulk CR/LF separators still delimit separate items. Invalid fields, identifiers, revisions, sort options, and report input return HTTP 400. Valid but stale revisions and duplicate-confirmation conflicts remain HTTP 409. A rejected bulk submission saves no items.
 
+## Activity log
+
+Adding, renaming, completing and reopening an item each save an entry in `audit_events`, in the same transaction as the change. A bulk entry saves one entry with the number of items. Rejected, repeated and unchanged submissions save none. Entries show the item's current name, so a later rename also shows on earlier entries. Changes made before this logging was added were not recorded and are not filled in. Reports have their own history and are not in the activity log. No migration is needed.
+
 ## Migration and local verification
 
 Migration 0011 is retained because it was already applied to the local preview. Migration 0012 copies those records into the simplified `punch_tasks` table, preserving names, creators, dates, completion attribution, and revisions. Previously claimed unfinished items become ordinary open items. The original `punch_items` and `punch_categories` tables remain as an unused legacy snapshot, preserving retired descriptions/categories rather than deleting user data. New writes only affect `punch_tasks`; do not roll back to the first preview's code, which would show that stale legacy snapshot.
