@@ -29,7 +29,7 @@ export async function verifyVisitorChallenge(env:AppEnv,token:unknown,ip:string,
     let result:Record<string,unknown>;
     try {
       const response=await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify',{
-        method:'POST',headers:{'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(5000),
+        method:'POST',headers:{'Content-Type':'application/json'},redirect:'manual',signal:AbortSignal.timeout(5000),
         body:JSON.stringify({secret:env.TURNSTILE_SECRET_KEY,response:token,...(ip!=='local'?{remoteip:ip}:{})}),
       });
       if(!response.ok)throw new Error('Provider unavailable');

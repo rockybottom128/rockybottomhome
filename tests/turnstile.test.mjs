@@ -20,7 +20,7 @@ test('valid proof checks fixed provider contract and is stored only as a digest'
  const {env,db}=setup();let calls=0;
  try{
   await verifyVisitorChallenge(env,'private-proof','192.0.2.1',async(url,options)=>{
-   calls++;assert.equal(url,'https://challenges.cloudflare.com/turnstile/v0/siteverify');assert.equal(options.method,'POST');assert.equal(options.redirect,'error');assert.ok(options.signal);
+   calls++;assert.equal(url,'https://challenges.cloudflare.com/turnstile/v0/siteverify');assert.equal(options.method,'POST');assert.equal(options.redirect,'manual');assert.ok(options.signal);
    assert.deepEqual(JSON.parse(options.body),{secret:keys.TURNSTILE_SECRET_KEY,response:'private-proof',remoteip:'192.0.2.1'});
    return Response.json(valid());
   });
