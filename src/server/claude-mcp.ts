@@ -1,15 +1,13 @@
 import {json,noStore,type AppEnv} from './env.ts';
 import {limit,RateLimitError} from './rate-limit.ts';
-import {connectedOwner,readScope,type ConnectedOwner} from './claude-connections.ts';
-import {instructions,readArguments,ToolError,toolList,tools} from './claude-tools.ts';
-import {ConversationConflict} from './conversations.ts';
-import {PunchError} from './punch-list.ts';
-import {PunchSetupRequired} from './punch-schema.ts';
-import {RecoveryConflict,RecoveryValidation} from './email-recovery.ts';
+import {connectedOwner,readScope,writeScope,type ConnectedOwner} from './claude-connections.ts';
+import {readArguments,refusalText,type Tool} from './claude-tool-kit.ts';
+import {instructions,mayUse,toolList,tools} from './claude-tools.ts';
+import {ChangeUnclear} from './claude-changes.ts';
 // The MCP endpoint: plain JSON answers to POST, with no session and no streaming.
 // 2026-07-28 describes itself on every request; earlier versions start with initialize.
 const modern='2026-07-28',legacy=['2025-11-25','2025-06-18'],supported=[modern,...legacy];
-const serverInfo={name:'rocky-bottom-owner-dashboard',title:'Rocky Bottom owner dashboard',version:'1.0.0'};
+const serverInfo={name:'rocky-bottom-owner-dashboard',title:'Rocky Bottom owner dashboard',version:'1.1.0'};
 const versionKey='io.modelcontextprotocol/protocolVersion';
 const maxBytes=65536;
 type Id=string|number|null;
@@ -31,28 +29,26 @@ function headerText(value:string|null){
  if(!encoded)return value;
  try{return new TextDecoder().decode(Uint8Array.from(atob(encoded[1]),c=>c.charCodeAt(0)));}catch{return null;}
 }
-/** Known refusals are safe to pass on; anything else is logged and kept vague. */
-const refusals=[ToolError,ConversationConflict,PunchError,PunchSetupRequired,RecoveryConflict,RecoveryValidation];
-async function callTool(env:AppEnv,owner:ConnectedOwner,params:Record<string,unknown>){
- const tool=tools.find(t=>t.name===params.name);
- if(!tool)return null;
+async function callTool(env:AppEnv,owner:ConnectedOwner,tool:Tool,params:Record<string,unknown>){
  const result=(value:string,isError=false)=>({content:[{type:'text',text:value}],isError});
  try{return result(JSON.stringify(await tool.run({env,owner},readArguments(tool,params.arguments))));}
  catch(error){
-  if(refusals.some(type=>error instanceof type)||(error instanceof Error&&/^Invalid message (page|history page)\b/.test(error.message)))return result((error as Error).message,true);
+  const refusal=refusalText(error);
+  if(refusal!==null)return result(refusal,true);
   // Name the tool and error type only: messages could carry visitor details.
-  console.error('Claude tool failed',tool.name,error instanceof Error?error.name:'unknown');
-  return result('Something went wrong on the server. Try again, or use the dashboard.',true);
+  const cause=error instanceof ChangeUnclear?error.cause:error;
+  console.error('Claude tool failed',tool.name,cause instanceof Error?cause.name:'unknown');
+  return result(error instanceof ChangeUnclear?error.message:'Something went wrong on the server. Try again, or use the dashboard.',true);
  }
 }
+const challenge=(env:AppEnv,error:string)=>({'WWW-Authenticate':`Bearer ${error?`error="${error}", `:''}resource_metadata="${env.APP_ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="${readScope} ${writeScope}"`});
 export async function handleMcp(env:AppEnv,request:Request):Promise<Response> {
  if(request.method!=='POST')return new Response(null,{status:405,headers:{...noStore,Allow:'POST'}});
  const origin=request.headers.get('origin');
  if(origin!==null&&origin!==env.APP_ORIGIN&&origin!=='https://claude.ai')return failure(null,-32600,'Origin not allowed',403);
  const owner=await connectedOwner(env,request);
  if(!owner||!owner.scopes.includes(readScope)){
-  const invalid=request.headers.has('authorization')?'error="invalid_token", ':'';
-  return json({error:'invalid_token',error_description:'Connect Claude to the owner dashboard first.'},401,{'WWW-Authenticate':`Bearer ${invalid}resource_metadata="${env.APP_ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="${readScope}"`});
+  return json({error:'invalid_token',error_description:'Connect Claude to the owner dashboard first.'},401,challenge(env,request.headers.has('authorization')?'invalid_token':''));
  }
  try{await limit(env,'claude-mcp:'+owner.connectionId,120,60000);}
  catch(error){
@@ -77,16 +73,19 @@ async function answer(env:AppEnv,owner:ConnectedOwner,headers:Headers,{id=null,m
   if(mismatch)return failure(id,-32020,`Header mismatch: ${mismatch} is missing or does not match the request body`,400);
  }
  const success=(result:Record<string,unknown>,cache=false)=>json({jsonrpc:'2.0',id,result:isModern?{...result,resultType:'complete',...(cache?{ttlMs:300000,cacheScope:'private'}:{}),_meta:{'io.modelcontextprotocol/serverInfo':serverInfo}}:result});
- if(isModern&&method==='server/discover')return success({supportedVersions:supported,capabilities:{tools:{}},instructions},true);
+ if(isModern&&method==='server/discover')return success({supportedVersions:supported,capabilities:{tools:{}},instructions:instructions(owner)},true);
  if(!isModern&&method==='initialize'){
   const version=legacy.includes(String(params.protocolVersion))?params.protocolVersion:legacy[0];
-  return success({protocolVersion:version,capabilities:{tools:{}},serverInfo,instructions});
+  return success({protocolVersion:version,capabilities:{tools:{}},serverInfo,instructions:instructions(owner)});
  }
  if(!isModern&&method==='ping')return success({});
- if(method==='tools/list')return success({tools:toolList},true);
+ if(method==='tools/list')return success({tools:toolList(owner)},true);
  if(method==='tools/call'){
-  const result=await callTool(env,owner,params);
-  return result?success(result):failure(id,-32602,'Unknown tool',isModern?400:200);
+  const tool=tools.find(t=>t.name===params.name);
+  if(!tool)return failure(id,-32602,'Unknown tool',isModern?400:200);
+  // The standard way to ask Claude to have the owner approve more.
+  if(!mayUse(owner,tool))return json({jsonrpc:'2.0',id,error:{code:-32000,message:'This connection can only read. The owner needs to connect Claude again and approve changes.'}},403,challenge(env,'insufficient_scope'));
+  return success(await callTool(env,owner,tool,params));
  }
  return failure(id,-32601,'Method not found',isModern?404:200);
 }

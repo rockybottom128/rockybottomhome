@@ -385,15 +385,15 @@ try {
   const resource=await (await fetch(pointer)).json();assert.equal(resource.resource,base+'/mcp');
   const server=await (await fetch(resource.authorization_servers[0]+'/.well-known/oauth-authorization-server')).json();
   assert.equal(server.issuer,base);assert.equal((await fetch(base+'/.well-known/oauth-protected-resource')).status,200);
-  const connectClaude=async()=>{
+  const connectClaude=async(scope='dashboard:read offline_access')=>{
    const verifier=randomBytes(32).toString('base64url');
-   const search='?'+new URLSearchParams({response_type:'code',client_id:claudeClient,redirect_uri:claudeReturn,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',state:'s1',scope:'dashboard:read offline_access',resource:base+'/mcp'});
+   const search='?'+new URLSearchParams({response_type:'code',client_id:claudeClient,redirect_uri:claudeReturn,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',state:'s1',scope,resource:base+'/mcp'});
    const signIn=await fetch(server.authorization_endpoint+search,{redirect:'manual'});assert.equal(signIn.status,303);
    const signInPath=signIn.headers.get('location');assert.ok(signInPath.startsWith('/owner/?return='));
    assert.match(await (await fetch(base+signInPath)).text(),/data-next="\/oauth\/authorize\?/);
    assert.equal((await fetch(base+signInPath,{headers:{cookie:ownerCookie},redirect:'manual'})).headers.get('location'),'/oauth/authorize'+search,'A signed-in owner returns to the approval');
    const page=await fetch(base+'/oauth/authorize'+search,{headers:{cookie:ownerCookie}});assert.equal(page.status,200);assert.equal(page.headers.get('cache-control'),'no-store');assert.equal(page.headers.get('x-frame-options'),'DENY');
-   const html=await page.text();assert.match(html,/Fixture Claude/);assert.match(html,/owner@example\.com/);
+   const html=await page.text();assert.match(html,/Fixture Claude/);assert.match(html,/owner@example\.com/);assert.match(html,scope.includes('write')?/approve or cancel showings/:/Change anything/);
    assert.equal((await post('/api/owner/claude-connections',{action:'approve',request:search},ownerCookie,'https://attacker.invalid')).status,400);
    assert.equal((await post('/api/owner/claude-connections',{action:'approve',request:search})).status,401);
    const approved=await (await post('/api/owner/claude-connections',{action:'approve',request:search},ownerCookie)).json(),back=new URL(approved.location);
@@ -415,7 +415,16 @@ try {
   assert.equal((await post('/api/owner/claude-connections',{action:'remove',id:connectionId},ownerCookie)).status,200);
   assert.equal((await mcp(renewed.access_token)).status,401,'Removal ends access at once');
   // A real password reset must end Claude's access as well as dashboard sessions.
-  const second=await connectClaude();assert.equal((await mcp(second.access_token)).status,200);
+  const second=await connectClaude('dashboard:read dashboard:write offline_access');assert.equal((await mcp(second.access_token)).status,200);
+  // Changes on the real Worker and D1: one direct, one with a confirmed preview.
+  const change=async(name,args)=>{const {result}=await (await mcp(second.access_token,'tools/call',{name,arguments:args})).json();assert.equal(result.isError,false,result.content[0].text);return JSON.parse(result.content[0].text);};
+  assert.deepEqual((await change('add_punch_items',{names:['Added by Claude']})).added,['Added by Claude']);
+  for(const state of [(await change('get_overview',{})).visitor_booking==='on'?'off':'on',(await change('get_overview',{})).visitor_booking]){
+   const {confirmation}=await change('preview_action',{action:'set_visitor_booking',details:{state}});
+   assert.equal((await change('set_visitor_booking',{state,confirmation})).visitor_booking,state);
+   assert.equal((await (await mcp(second.access_token,'tools/call',{name:'set_visitor_booking',arguments:{state,confirmation}})).json()).result.isError,true,'A confirmation works once');
+  }
+  const changesPage=await (await fetch(base+'/owner/claude/',{headers:{cookie:ownerCookie}})).text();assert.match(changesPage,/Can read and make changes/);assert.match(changesPage,/Added by Claude/);assert.match(changesPage,/Turned visitor booking on/);assert.doesNotMatch(changesPage,/Outcome unclear/);
   db.exec('DELETE FROM request_limits');
   const mailBefore=db.prepare("SELECT COUNT(*) n FROM local_test_mail WHERE recipient='owner@example.com'").get().n;
   assert.equal((await post('/api/owner-auth/request-password-reset',{email:'owner@example.com'})).status,200);

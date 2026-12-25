@@ -4,24 +4,30 @@ import ViewingLayout from '../../layouts/ViewingLayout.astro';
 import {runtime} from '../../server/runtime';
 import {configured} from '../../server/env';
 import {getOwner} from '../../server/owner-auth';
-import {connectorAddress,connectorEnabled,listConnections,type ClaudeConnection} from '../../server/claude-connections';
+import {connectorAddress,connectorEnabled,listConnections,writeScope,type ClaudeConnection} from '../../server/claude-connections';
+import {readChanges,type ClaudeChange} from '../../server/claude-changes';
 const env=runtime();
 if(!configured(env,Astro.request))return Astro.redirect('/owner/',303);
 if(!await getOwner(env,Astro.request))return Astro.redirect('/owner/',303);
 const enabled=connectorEnabled(env),address=connectorAddress(env);
 let connections:ClaudeConnection[]=[],unavailable=false;
 try{connections=await listConnections(env);}catch{unavailable=true;}
+let changes:ClaudeChange[]=[],changesUnavailable=false;
+try{changes=await readChanges(env,100);}catch{changesUnavailable=true;}
 const time=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'});
 ---
 <ViewingLayout title="Claude connections">
-<section class="intro"><p class="eyebrow">OWNER AREA · CLAUDE</p><h1>Ask Claude about<br /><em>your dashboard.</em></h1><p>An owner can connect Claude to read this dashboard and answer questions about showings, messages and the punch list. Claude cannot change anything.</p><a href="/owner/dashboard/">← Owner dashboard</a></section>
+<section class="intro"><p class="eyebrow">OWNER AREA · CLAUDE</p><h1>Ask Claude about<br /><em>your dashboard.</em></h1><p>An owner can connect Claude to answer questions about showings, messages and the punch list, and to make changes when asked.</p><a href="/owner/dashboard/">← Owner dashboard</a></section>
 <div class="two-col">
 <section class="card" id="claude-connections"><h2>Claude connections</h2>
-{unavailable?<p class="notice error">Connections are unavailable until the database update is applied.</p>:connections.length?<ul class="row-list">{connections.map(c=><li><div><strong>{c.client_name}</strong> · {new URL(c.client_id).hostname}<br /><span class="hint">Connected as {c.email_normalized} on {time.format(c.created_at)} · {c.last_used_at?`Last used ${time.format(c.last_used_at)}`:'Not used yet'} · Ends by {time.format(c.expires_at)}</span></div><button type="button" class="text-button" data-remove-connection={c.id} aria-label={`Remove ${c.client_name} connected as ${c.email_normalized}`}>Remove</button></li>)}</ul>:<p>Claude is not connected.</p>}
+{unavailable?<p class="notice error">Connections are unavailable until the database update is applied.</p>:connections.length?<ul class="row-list">{connections.map(c=><li><div><strong>{c.client_name}</strong> · {new URL(c.client_id).hostname}<br /><span class="hint">{c.scope.split(' ').includes(writeScope)?'Can read and make changes':'Can only read'} · Connected as {c.email_normalized} on {time.format(c.created_at)} · {c.last_used_at?`Last used ${time.format(c.last_used_at)}`:'Not used yet'} · Ends by {time.format(c.expires_at)}</span></div><button type="button" class="text-button" data-remove-connection={c.id} aria-label={`Remove ${c.client_name} connected as ${c.email_normalized}`}>Remove</button></li>)}</ul>:<p>Claude is not connected.</p>}
 <p id="claude-result" role="status"></p>
 <p class="hint">Times are Eastern. Every owner can see and remove every connection. Removing one ends its access at once. A connection also ends when its owner resets their password or is removed, after 30 days without use, or after 90 days.</p></section>
 <section class="card"><h2>Connect Claude</h2>
-{enabled?<><ol><li>In Claude on the web or a computer, open Customize, then Connectors, and add a custom connector.</li><li>Enter this address: <code>{address}</code></li><li>Sign in here with your owner account and choose Connect Claude.</li></ol><p class="hint">Claude never sees your password. Visitor details it reads become part of your Claude conversation.</p></>:<p>Connecting Claude is switched off on this site. No connection can be used while it is off.</p>}
+{enabled?<><ol><li>In Claude on the web or a computer, open Customize, then Connectors, and add a custom connector.</li><li>Enter this address: <code>{address}</code></li><li>Sign in here with your owner account and choose Connect Claude.</li></ol><p class="hint">To let a connection that can only read make changes, disconnect it in Claude and connect it again.</p><p class="hint">Claude never sees your password. Visitor details it reads become part of your Claude conversation.</p></>:<p>Connecting Claude is switched off on this site. No connection can be used while it is off.</p>}
 </section></div>
+<section class="card dashboard-settings" id="claude-changes"><h2>What Claude changed</h2>
+{changesUnavailable?<p class="notice error">This list is unavailable until the database update is applied.</p>:changes.length?<ul class="row-list">{changes.map(c=><li><div><strong>{c.summary}</strong>{c.status!=='done'&&<span class="badge">Outcome unclear</span>}{c.detail&&<><br />{c.detail}</>}<br /><span class="hint">{time.format(c.created_at)} · {c.client_name} for {c.email_normalized}</span></div></li>)}</ul>:<p>Claude has not changed anything yet.</p>}
+<p class="hint">The latest 100 changes, newest first. Most also appear in the dashboard’s activity log under the owner’s name. If an outcome is unclear, check the dashboard to see whether the change was made.</p></section>
 <script>import '../../scripts/claude-connections';</script>
 </ViewingLayout>

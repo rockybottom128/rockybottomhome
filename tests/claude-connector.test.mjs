@@ -29,9 +29,13 @@ try{
 const origin='https://fixture.example.com',clientId='https://claude.ai/oauth/fixture-client',redirect='https://claude.ai/api/mcp/auth_callback',hour=3600000,day=24*hour;
 const description={client_id:clientId,client_name:'Claude',redirect_uris:[redirect,'http://localhost/callback','http://127.0.0.1/callback']};
 let published=description;
-globalThis.fetch=async url=>{assert.equal(url,clientId,'Only the client description may be fetched');return new Response(JSON.stringify(published));};
+let mailbox=null,mailStatus=200;
+globalThis.fetch=async (url,init)=>{
+ if(mailbox&&url==='https://api.resend.com/emails'){mailbox.push(JSON.parse(init.body));return new Response(JSON.stringify({id:'receipt-'+mailbox.length}),{status:mailStatus});}
+ assert.equal(url,clientId,'Only the client description may be fetched');return new Response(JSON.stringify(published));
+};
 function setup(){
- const f=fixture();published=description;
+ const f=fixture();published=description;mailbox=null;mailStatus=200;
  Object.assign(f.env,{APP_ORIGIN:origin,AUTH_ENABLED:'true',CONNECTOR_ENABLED:'true',AUTH_SECRET:'a'.repeat(40),OTP_SECRET:'b'.repeat(40),MAIL_MODE:'resend'});
  f.db.exec("INSERT INTO owner_accounts VALUES ('a','a@example.com','auth-a','active',1),('b','b@example.com','auth-b','active',2);INSERT INTO visitors(id,email_normalized,email_verified_at,created_at) VALUES ('v','visitor@example.com',1,1)");
  f.db.exec("INSERT INTO auth_user(id,name,email,created_at,updated_at) VALUES ('auth-a','Owner','a@example.com',0,0);INSERT INTO auth_account(id,account_id,provider_id,user_id,password,created_at,updated_at) VALUES ('p','auth-a','credential','auth-a','old',0,0)");
@@ -54,7 +58,7 @@ async function approve(extra={}){
  assert.equal(saved.status,200,saved.error);const back=new URL(saved.location);
  return {back,form:{grant_type:'authorization_code',code:back.searchParams.get('code'),code_verifier:verifier,redirect_uri:extra.redirect_uri??redirect}};
 }
-async function connect(){const {form}=await approve();const tokens=await exchange(form);assert.equal(tokens.status,200);return tokens;}
+async function connect(extra){const {form}=await approve(extra);const tokens=await exchange(form);assert.equal(tokens.status,200);return tokens;}
 const renew=value=>exchange({grant_type:'refresh_token',refresh_token:value});
 async function mcp(token,message,headers={},method='POST'){
  const response=await mcpRoute.ALL({request:new Request(origin+'/mcp',{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{}),...headers},...(method==='POST'?{body:typeof message==='string'?message:JSON.stringify({jsonrpc:'2.0',id:1,...message})}:{})})});
@@ -70,7 +74,7 @@ test('an approved sign-in gives Claude its own token, stored only as a digest',a
   const {back,form}=await approve();
   assert.equal(back.origin+back.pathname,redirect);assert.equal(back.searchParams.get('state'),'opaque state');assert.equal(back.searchParams.get('iss'),origin);
   const tokens=await exchange(form);
-  assert.equal(tokens.status,200);assert.equal(tokens.token_type,'Bearer');assert.equal(tokens.expires_in,3600);assert.equal(tokens.scope,'dashboard:read offline_access');
+  assert.equal(tokens.status,200);assert.equal(tokens.token_type,'Bearer');assert.equal(tokens.expires_in,3600);assert.equal(tokens.scope,'dashboard:read dashboard:write offline_access');
   const stored=JSON.stringify([db.prepare('SELECT * FROM claude_codes').all(),db.prepare('SELECT * FROM claude_tokens').all(),db.prepare('SELECT * FROM claude_connections').all()]);
   for(const secret of [form.code,tokens.access_token,tokens.refresh_token])assert.ok(!stored.includes(secret));
   assert.equal((await tool(tokens.access_token,'get_overview')).signed_in_as,'a@example.com');
@@ -192,9 +196,9 @@ test('older and current MCP versions are both answered',async()=>{
   const unknown=await mcp(token,{method:'tools/list'},{'mcp-protocol-version':'1900-01-01'});assert.equal(unknown.status,400);assert.equal(unknown.error.code,-32022);assert.ok(unknown.error.data.supported.includes('2026-07-28'));
  }finally{db.close();}
 });
-test('all 11 tools are read-only, answer, and never return license details',async()=>{
+test('a connection that only reads has 11 tools, which answer, and never return license details',async()=>{
  const {db}=setup();try{
-  const {access_token:token}=await connect(),date=plusDays(dayKey(),1),start=uniqueInstant(date,600);
+  const {access_token:token,scope}=await connect({scope:'dashboard:read offline_access'}),date=plusDays(dayKey(),1),start=uniqueInstant(date,600);assert.equal(scope,'dashboard:read offline_access');
   db.prepare("INSERT INTO availability_slots(id,starts_at,ends_at,mode,enabled) VALUES ('s',?,?,'agent_private',1)").run(start,start+hour);
   db.prepare("INSERT INTO bookings(id,visitor_id,slot_id,starts_at,ends_at,mode,source,referral_verified,agent_attending,status,revision,created_at,validation_status,profile_snapshot) VALUES ('r','v','s',?,?,'agent_private','public',0,1,'requested',1,1,'simulated_pass',?)").run(start,start+hour,JSON.stringify({role:'agent',display_name:'Pat Agent',licensed_name:'Patricia SECRETNAME',jurisdiction:'SECRETSTATE',license_number:'SECRET-123',brokerage:'Example Realty'}));
   db.exec("INSERT INTO calendar_periods VALUES ('p','available',NULL,-1,540,1020);INSERT INTO punch_tasks(id,label,creator_id,created_at,updated_at) VALUES ('t','Fix gate','a',1,1);INSERT INTO conversation_threads(id,visitor_id,subject,status,created_at,updated_at,creator_role,creator_id,request_key) VALUES ('c','v','Parking','needs_owner',1,1,'visitor','v','k');INSERT INTO conversation_entries(id,thread_id,actor_role,actor_id,actor_label,kind,body,created_at,thread_revision,request_key,request_signature) VALUES ('e','c','visitor','v','visitor@example.com','message','Where do we park?',1,1,'k','s')");
@@ -230,4 +234,155 @@ test('wrong arguments are explained and unexpected failures stay vague',async()=
 test('owner sign-in returns only to this site’s approval page',()=>{
  const path='/oauth/authorize?client_id=x';assert.equal(connections.approvalPath(path,origin),path);
  for(const value of [null,undefined,'','/owner/dashboard','https://attacker.example/oauth/authorize?x','//attacker.example/oauth/authorize?x','/oauth/authorize/../../owner?x','/oauth/authorize','/oauth/authorize?'+'x'.repeat(5000)])assert.equal(connections.approvalPath(value,origin),null,String(value).slice(0,60));
+});
+
+// Changes: a visitor with one pending showing tomorrow at 10:00, on an open calendar.
+function setupChanges(){
+ const f=setup(),date=plusDays(dayKey(),1),start=uniqueInstant(date,600);mailbox=[];
+ Object.assign(f.env,{RESEND_API_KEY:'re_fixture',MAIL_FROM:'bookings@notify.rockybottomhome.com',MAIL_REPLY_TO:'bookings@rockybottomhome.com',VISITOR_EMAIL_DOMAINS:'example.com'});
+ f.db.prepare("INSERT INTO availability_slots(id,starts_at,ends_at,mode,enabled) VALUES ('s',?,?,'agent_private',1)").run(start,start+hour);
+ f.db.prepare("INSERT INTO bookings(id,visitor_id,slot_id,starts_at,ends_at,mode,source,referral_verified,agent_attending,status,revision,created_at,validation_status,profile_snapshot) VALUES ('r','v','s',?,?,'agent_private','public',0,1,'requested',1,1,'simulated_pass',?)").run(start,start+hour,JSON.stringify({role:'buyer',display_name:'Vic Visitor',license_number:'SECRET-123'}));
+ f.db.exec("INSERT INTO calendar_periods VALUES ('p','available',NULL,-1,540,1020);INSERT INTO conversation_threads(id,visitor_id,subject,status,created_at,updated_at,creator_role,creator_id,request_key) VALUES ('c','v','Parking','needs_owner',1,1,'visitor','v','k');INSERT INTO conversation_entries(id,thread_id,actor_role,actor_id,actor_label,kind,body,created_at,thread_revision,request_key,request_signature) VALUES ('e','c','visitor','v','visitor@example.com','message','Where do we park?',1,1,'k','s')");
+ return {...f,date};
+}
+const log=db=>db.prepare('SELECT tool,summary,detail,status,owner_id FROM claude_changes ORDER BY rowid').all().map(r=>({...r}));
+const refusedWith=async(call,pattern,why)=>{const answer=await call;assert.equal(answer.isError,true,why??answer.text);assert.match(answer.text,pattern,why);};
+async function confirm(token,action,details){
+ const shown=await tool(token,'preview_action',{action,details});assert.equal(shown.isError,false,shown.text);
+ return {shown,done:await tool(token,action,{...details,confirmation:shown.confirmation})};
+}
+
+test('an approval to read cannot change anything, and Claude is told how to ask for more',async()=>{
+ const {db}=setupChanges();try{
+  const {access_token:token}=await connect({scope:'dashboard:read offline_access'});
+  for(const name of ['add_punch_items','preview_action','approve_showing']){
+   const refused=await mcp(token,{method:'tools/call',params:{name,arguments:{names:['x']}}});
+   assert.equal(refused.status,403,name);assert.match(refused.headers.get('www-authenticate'),/error="insufficient_scope".*scope="dashboard:read dashboard:write"/);
+  }
+  assert.match((await mcp(token,{method:'initialize',params:{}})).result.instructions,/can only read/);
+  assert.equal(count(db,'punch_tasks'),0);assert.equal(count(db,'claude_changes'),0);
+  const {access_token:full}=await connect(),{tools}=(await mcp(full,{method:'tools/list'})).result;
+  assert.equal(tools.length,25);assert.equal(tools.filter(t=>t.annotations.destructiveHint).length,8);
+  for(const t of tools.filter(t=>t.inputSchema.properties.confirmation))assert.ok(t.inputSchema.required.includes('confirmation')&&t.annotations.destructiveHint,t.name);
+  assert.match((await mcp(full,{method:'initialize',params:{}})).result.instructions,/preview_action/);
+ }finally{db.close();}
+});
+test('undoable changes to the punch list, availability and conversations are made and logged',async()=>{
+ const {db,date}=setupChanges();try{
+  const {access_token:token}=await connect();
+  assert.deepEqual((await tool(token,'add_punch_items',{names:[' Fix gate ','Paint door']})).added,['Fix gate','Paint door']);
+  await refusedWith(tool(token,'add_punch_items',{names:['fix GATE']}),/Duplicate/);
+  await refusedWith(tool(token,'add_punch_items',{names:Array(26).fill('x')}),/1 to 25/);
+  await refusedWith(tool(token,'add_punch_items',{names:['Two\nlines']}),/single line/);
+  const item=(await tool(token,'list_punch_items',{sort:'name',direction:'asc'})).items[0],change={item_id:item.item_id};
+  const renamed=await tool(token,'update_punch_item',{...change,revision:item.revision,name:'Fix side gate'});assert.equal(renamed.previous_name,'Fix gate');
+  await refusedWith(tool(token,'update_punch_item',{...change,revision:item.revision,status:'completed'}),/changed since/);
+  await refusedWith(tool(token,'update_punch_item',{...change,revision:2,status:'open'}),/already open/);
+  await refusedWith(tool(token,'update_punch_item',{...change,revision:2}),/either name or status/);
+  assert.equal((await tool(token,'update_punch_item',{...change,revision:2,status:'completed'})).status,'completed');
+  assert.equal((await tool(token,'update_punch_item',{...change,revision:3,status:'open'})).status,'open');
+  // The calendar refuses to break the pending showing at 10:00.
+  await refusedWith(tool(token,'add_availability',{kind:'blocked',day:date}),/existing request/);
+  await refusedWith(tool(token,'add_availability',{kind:'available',day:date}),/start and end/);
+  await refusedWith(tool(token,'add_availability',{kind:'blocked',day:date,weekday:'Monday'}),/either day or weekday/);
+  await refusedWith(tool(token,'add_availability',{kind:'blocked',day:date,start:'13:05',end:'14:00'}),/quarter-hour/);
+  const block=await tool(token,'add_availability',{kind:'blocked',day:date,start:'13:00',end:'15:00'});assert.ok(block.period_id,block.text);
+  await refusedWith(tool(token,'add_availability',{kind:'blocked',day:date,start:'13:00',end:'15:00'}),/already on the calendar/);
+  assert.ok(!(await tool(token,'get_availability',{day:date})).open_slots.includes('13:00'));
+  const moved=await tool(token,'update_availability',{period_id:block.period_id,revision:block.revision,end:'14:00'});assert.match(moved.after,/13:00–14:00/);
+  await refusedWith(tool(token,'remove_availability',{period_id:block.period_id,revision:block.revision}),/calendar changed/);
+  await refusedWith(tool(token,'remove_availability',{period_id:'p',revision:moved.revision}),/existing request/);
+  assert.match((await tool(token,'remove_availability',{period_id:block.period_id,revision:moved.revision})).removed,/Blocked · .* 13:00–14:00/);
+  await refusedWith(tool(token,'close_conversation',{conversation_id:'c',revision:9,how:'resolved'}),/newer message/);
+  assert.equal((await tool(token,'close_conversation',{conversation_id:'c',revision:1,how:'resolved'})).status,'closed as resolved');
+  const entries=log(db);assert.equal(entries.length,8);assert.ok(entries.every(e=>e.status==='done'&&e.owner_id==='a'));
+  assert.equal(entries[0].detail,'Fix gate; Paint door');assert.equal(entries[1].detail,'“Fix gate” → “Fix side gate”');
+  assert.equal((await tool(token,'get_activity')).claude_changes.length,8);assert.equal(mailbox.length,0);
+ }finally{db.close();}
+});
+test('a confirmation works once, for the same connection, action, details and state, for 10 minutes',async()=>{
+ const {db}=setupChanges();try{
+  const {access_token:token}=await connect(),{access_token:other}=await connect(),details={request_id:'r',revision:1};
+  const preview=async()=>(await tool(token,'preview_action',{action:'approve_showing',details})).confirmation;
+  const untouched=()=>{assert.equal(db.prepare('SELECT status FROM bookings').get().status,'requested');assert.equal(count(db,'claude_changes'),0);assert.equal(mailbox.length,0);};
+  await refusedWith(tool(token,'approve_showing',details),/confirmation is required/);
+  await refusedWith(tool(token,'approve_showing',{...details,confirmation:'yes'}),/not valid/);
+  const first=await preview();
+  await refusedWith(tool(other,'approve_showing',{...details,confirmation:first}),/not valid/,'another connection');
+  await refusedWith(tool(token,'cancel_showing',{...details,reason:'Not today',confirmation:first}),/not valid/,'another action');
+  db.exec('UPDATE claude_confirmations SET expires_at=1');await refusedWith(tool(token,'approve_showing',{...details,confirmation:first}),/expired/);
+  const cancel=(await tool(token,'preview_action',{action:'cancel_showing',details:{...details,reason:'First reason'}})).confirmation;
+  await refusedWith(tool(token,'cancel_showing',{...details,reason:'Other reason',confirmation:cancel}),/differ from the preview/);
+  untouched();
+  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM claude_confirmations').all()).includes(cancel),'Only a digest is stored');
+  const good=await preview(),both=await Promise.all([1,2].map(()=>tool(token,'approve_showing',{...details,confirmation:good})));
+  assert.equal(both.filter(r=>!r.isError).length,1);await refusedWith(tool(token,'approve_showing',{...details,confirmation:good}),/already used/);
+  assert.equal(mailbox.length,1);assert.equal(log(db).length,1);
+  const reply={conversation_id:'c',message:'By the barn.'},waiting=(await tool(token,'preview_action',{action:'send_visitor_message',details:reply})).confirmation;
+  db.exec("UPDATE conversation_threads SET revision=2 WHERE id='c'");await refusedWith(tool(token,'send_visitor_message',{...reply,confirmation:waiting}),/something changed/,'A newer message needs a new preview');
+  assert.equal(count(db,'conversation_entries'),1);
+  db.exec('DELETE FROM claude_connections');assert.equal(count(db,'claude_confirmations'),0);assert.equal(log(db).length,1,'The log outlives the connection');
+ }finally{db.close();}
+});
+test('showings are approved and canceled with the email that was previewed',async()=>{
+ const {db}=setupChanges();try{
+  const {access_token:token}=await connect();
+  const approved=await confirm(token,'approve_showing',{request_id:'r',revision:1});
+  assert.doesNotMatch(approved.shown.text,/SECRET/);assert.equal(approved.shown.preview.visitor.name,'Vic Visitor');assert.match(approved.shown.preview.warning,/simulated/);
+  assert.equal(approved.done.status,'approved');assert.match(approved.done.email,/accepted/);assert.equal(mailbox[0].text,approved.shown.preview.email_text);assert.deepEqual(mailbox[0].to,['visitor@example.com']);
+  await refusedWith(tool(token,'preview_action',{action:'approve_showing',details:{request_id:'r',revision:2}}),/approved, not pending/);
+  await refusedWith(tool(token,'preview_action',{action:'cancel_showing',details:{request_id:'r',revision:1,reason:'Too late'}}),/changed since/);
+  await refusedWith(tool(token,'preview_action',{action:'cancel_showing',details:{request_id:'r',revision:2,reason:'no'}}),/5 to 1000/);
+  mailStatus=500;const canceled=await confirm(token,'cancel_showing',{request_id:'r',revision:2,reason:'The road is closed.'});
+  assert.equal(canceled.done.status,'canceled');assert.equal(canceled.done.email,'outcome unknown');assert.match(mailbox[1].text,/The road is closed\./);
+  const uncertain=db.prepare("SELECT id FROM email_outbox WHERE status='uncertain'").get().id;
+  await refusedWith(tool(token,'preview_action',{action:'retry_booking_email',details:{email_id:uncertain}}),/outcome of this email is unknown/);
+  mailStatus=200;db.prepare("UPDATE email_outbox SET status='failed' WHERE id=?").run(uncertain);
+  const retried=await confirm(token,'retry_booking_email',{email_id:uncertain});assert.match(retried.done.email,/accepted/);assert.equal(mailbox[2].text,retried.shown.preview.email_text);
+  await refusedWith(tool(token,'preview_action',{action:'retry_booking_email',details:{email_id:uncertain}}),/does not need sending/);
+  assert.deepEqual(log(db).map(e=>e.tool),['approve_showing','cancel_showing','retry_booking_email']);
+ }finally{db.close();}
+});
+test('messages, reports, visitor booking and email rules change only as previewed',async()=>{
+ const {db}=setupChanges();try{
+  const {access_token:token}=await connect(),preview=(action,details)=>tool(token,'preview_action',{action,details});
+  const reply=await confirm(token,'send_visitor_message',{conversation_id:'c',message:'By the barn.'});
+  assert.equal(reply.shown.preview.replying_to.text,'Where do we park?');assert.match(reply.shown.preview.what_happens,/booking is off/);assert.equal(reply.done.sent,true);
+  assert.equal(db.prepare("SELECT status FROM conversation_threads WHERE id='c'").get().status,'waiting_visitor');
+  const started=await confirm(token,'send_visitor_message',{visitor_id:'v',subject:'Gate code',message:'We will meet you.'});assert.ok(started.done.conversation_id);
+  await refusedWith(preview('send_visitor_message',{visitor_id:'nobody',subject:'Hi',message:'Hi'}),/verified visitor/);
+  await refusedWith(preview('send_visitor_message',{conversation_id:'c',subject:'Hi',message:'Hi'}),/conversation_id to reply/);
+  await tool(token,'add_punch_items',{names:['Fix gate']});
+  await refusedWith(preview('send_punch_report',{owners:['stranger@example.com']}),/not an owner/);
+  const report=await confirm(token,'send_punch_report',{owners:['b@example.com']});assert.deepEqual(report.shown.preview.items,[{name:'Fix gate',status:'open'}]);
+  assert.match(report.done.recipients[0].email,/accepted/);assert.deepEqual(mailbox.map(m=>m.to),[['b@example.com']]);
+  await refusedWith(preview('send_punch_report',{report_id:report.done.report_id}),/Nothing in this report/);
+  db.prepare("INSERT INTO punch_report_deliveries(id,report_id,recipient,include_attribution) VALUES ('typed',?,'typed@example.com',0)").run(report.done.report_id);
+  await refusedWith(preview('send_punch_report',{report_id:report.done.report_id}),/not an owner/);
+  db.exec("DELETE FROM punch_report_deliveries WHERE id='typed';UPDATE punch_report_deliveries SET status='failed'");
+  assert.equal((await confirm(token,'send_punch_report',{report_id:report.done.report_id})).done.isError,false);assert.equal(mailbox.length,2);
+  assert.equal((await confirm(token,'set_visitor_booking',{state:'on'})).done.visitor_booking,'on');await refusedWith(preview('set_visitor_booking',{state:'on'}),/already on/);
+  await refusedWith(preview('change_visitor_access',{change:'add',kind:'domain',value:'x.com'}),/exactly: policy, kind, value/);
+  await refusedWith(preview('change_visitor_access',{change:'add',policy:'allow',kind:'domain',value:'example.com'}),/already listed/);
+  await refusedWith(preview('change_visitor_access',{change:'add',policy:'allow',kind:'domain',value:'*'}),/Enter a domain/);
+  assert.equal((await confirm(token,'change_visitor_access',{change:'add',policy:'block',kind:'email',value:'Pest@Example.com'})).done.saved,'Block email pest@example.com');
+  const rule=(await tool(token,'get_visitor_access')).rules.find(r=>r.policy==='block');
+  assert.equal((await confirm(token,'change_visitor_access',{change:'edit',rule_id:rule.rule_id,kind:'domain',value:'pest.com'})).done.saved,'Block domain pest.com');
+  assert.equal((await confirm(token,'change_visitor_access',{change:'remove',rule_id:rule.rule_id})).done.removed,'Block domain pest.com');
+  assert.equal((await confirm(token,'change_visitor_access',{change:'filter',global_filter:'off'})).done.global_filter,'off');
+  assert.ok(log(db).every(e=>e.status==='done'));assert.equal(log(db).length,10);
+ }finally{db.close();}
+});
+test('an interrupted change is logged as unclear, and nothing changes without a log entry',async()=>{
+ const {db}=setupChanges();const error=console.error,logged=[];console.error=(...values)=>logged.push(values.join(' '));try{
+  const {access_token:token}=await connect();
+  db.exec("CREATE TRIGGER broken BEFORE INSERT ON punch_tasks BEGIN SELECT RAISE(ABORT,'private detail'); END");
+  const failed=await tool(token,'add_punch_items',{names:['Fix gate']});assert.equal(failed.isError,true);assert.match(failed.text,/outcome of this change is unclear/);assert.doesNotMatch(logged.join(),/private detail/);
+  assert.equal(log(db)[0].status,'started');assert.match((await tool(token,'get_activity')).claude_changes[0].outcome,/unclear/);
+  db.exec("DROP TRIGGER broken;CREATE TRIGGER unlogged BEFORE INSERT ON claude_changes BEGIN SELECT RAISE(ABORT,'no'); END");
+  assert.equal((await tool(token,'add_punch_items',{names:['Fix gate']})).isError,true);assert.equal(count(db,'punch_tasks'),0);
+  db.exec('DROP TRIGGER unlogged;DELETE FROM request_limits');
+  for(let i=0;i<30;i++)await tool(token,'add_punch_items',{names:['Item '+i]});
+  await refusedWith(tool(token,'add_punch_items',{names:['One too many']}),/wait/i);
+ }finally{console.error=error;db.close();}
 });
