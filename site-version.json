@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.8.0.0",
+  "version": "0.8.1.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "26339952fa7f58abbbe19b76abf4a69b2f6c33b8",
-    "version": "0.7.1.0",
+    "commit": "a054661df0fa94a88fe27bfc7edce87f40569cf9",
+    "version": "0.8.0.0",
     "stage": "prelaunch"
   },
   "change": {
-    "level": "feature",
-    "reason": "Let Claude make changes from the owner dashboard connector, with previews and a log of what it changed"
+    "level": "update",
+    "reason": "Repair visitor verification code requests, which failed before reaching the Cloudflare security check"
   }
 }
