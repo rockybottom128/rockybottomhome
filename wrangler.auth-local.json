@@ -25,6 +25,7 @@
   "vars": {
     "APP_ORIGIN": "http://127.0.0.1:4324",
     "AUTH_ENABLED": "true",
+    "CONNECTOR_ENABLED": "true",
     "MAIL_MODE": "test",
     "MAIL_FROM": "bookings@notify.rockybottomhome.com",
     "MAIL_REPLY_TO": "bookings@rockybottomhome.com",

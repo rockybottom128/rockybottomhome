@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.6.10.0",
+  "version": "0.7.0.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "137372ad2c08670faca6ef95e76944dfa9ea0521",
-    "version": "0.6.9.0",
+    "commit": "d529156caf41c05f3edb98d4a5069a3296bcd606",
+    "version": "0.6.10.0",
     "stage": "prelaunch"
   },
   "change": {
-    "level": "update",
-    "reason": "Share owner action rules between the dashboard and future owner tools without changing behavior"
+    "level": "feature",
+    "reason": "Let owners connect Claude to read the owner dashboard, with an approval page and a page to remove connections"
   }
 }

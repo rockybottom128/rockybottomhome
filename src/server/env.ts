@@ -4,6 +4,8 @@ export type AppEnv = {
   AUTH_ENABLED: string;
   AUTH_SECRET: string;
   OTP_SECRET: string;
+  /** Claude connector switch. Anything but 'true' hides /mcp and its sign-in. */
+  CONNECTOR_ENABLED?: string;
   MAIL_MODE: 'resend' | 'test';
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;

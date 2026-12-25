@@ -6,6 +6,12 @@ Last verified: **2026-10-10**, after PR #9. This is the repository's operational
 
 Local candidate 0.6.8.0 adds Turnstile only to visitor verification email requests. Before publishing, the owner must provision separate dev/production widgets and matching `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` runtime bindings. No migration or workflow change is needed. See the [owner setup handoff](visitor-antibot.md) for exact destinations, fail-closed behavior, rollout checks and personal AI-agent compatibility. Remote setup and real-widget acceptance are not yet verified; the environment inventory below is not evidence that these new bindings exist.
 
+## Claude connections migration 0016 — pending release preparation
+
+The 0.7.0.0 batch adds `claude_connections`, `claude_codes` and `claude_tokens`, plus two triggers that delete an owner's Claude connections when the owner stops being active or their password changes. It changes no existing record. Shared dev applies it through the guarded deploy after publication is authorized. For production, take a recovery point and apply 0016 before promoting this code.
+
+`CONNECTOR_ENABLED` is a plain Worker variable, `true` for shared dev and local tests and `false` in `wrangler.production.json`. While it is not `true`, `/mcp`, `/oauth/*` and the two discovery documents answer 404. See [Claude connector](claude-connector.md) for the release steps.
+
 ## Email recovery migration 0015 — production release verified
 
 The 0.6.5.0 batch adds review outcome/revision columns to booking outbox and report delivery records, plus an append-only `email_recovery_reviews` table. Migration 0015 changes no existing delivery state, queues no email, and deletes no data. Apply it before this code: owner dashboard/history reads require the columns. The migration was exercised in disposable local databases before the authorized shared-dev publication below.

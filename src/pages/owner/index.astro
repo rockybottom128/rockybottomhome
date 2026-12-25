@@ -4,12 +4,15 @@ import ViewingLayout from '../../layouts/ViewingLayout.astro';
 import { runtime } from '../../server/runtime';
 import { configured } from '../../server/env';
 import { getOwner } from '../../server/owner-auth';
+import { approvalPath } from '../../server/claude-connections';
 const env=runtime(),enabled=configured(env,Astro.request);
-if(enabled && await getOwner(env,Astro.request))return Astro.redirect('/owner/dashboard',303);
+// Sign-in normally opens the dashboard; an owner connecting Claude returns to that request.
+const next=approvalPath(Astro.url.searchParams.get('return'),Astro.url.origin)??'/owner/dashboard';
+if(enabled && await getOwner(env,Astro.request))return Astro.redirect(next,303);
 ---
 <ViewingLayout title="Owner sign in">
 <section class="intro"><p class="eyebrow">OWNER AREA</p><h1>Your home.<br /><em>Your dashboard.</em></h1></section>
-<section class="card login-card"><h2>Owner sign in</h2>{!enabled && <p>Owner sign-in is awaiting secure server setup.</p>}
-<form id="owner-login"><fieldset class="plain" disabled={!enabled}><label for="owner-email">Email</label><input id="owner-email" type="email" autocomplete="username" required maxlength="254" /><label for="owner-password">Password</label><input id="owner-password" type="password" autocomplete="current-password" required maxlength="128" /><p id="owner-login-result" role="status"></p><div class="actions"><button class="button" type="submit">Sign in</button><button class="text-button" id="owner-recover" type="button">Set or reset my password</button></div></fieldset></form><p class="hint">Owner accounts are invitation-only. A setup or reset link will be emailed to your registered address.</p></section>
+<section class="card login-card"><h2>Owner sign in</h2>{next!=='/owner/dashboard' && <p>Sign in to continue connecting Claude.</p>}{!enabled && <p>Owner sign-in is awaiting secure server setup.</p>}
+<form id="owner-login" data-next={next}><fieldset class="plain" disabled={!enabled}><label for="owner-email">Email</label><input id="owner-email" type="email" autocomplete="username" required maxlength="254" /><label for="owner-password">Password</label><input id="owner-password" type="password" autocomplete="current-password" required maxlength="128" /><p id="owner-login-result" role="status"></p><div class="actions"><button class="button" type="submit">Sign in</button><button class="text-button" id="owner-recover" type="button">Set or reset my password</button></div></fieldset></form><p class="hint">Owner accounts are invitation-only. A setup or reset link will be emailed to your registered address.</p></section>
 <script>import '../../scripts/owner-login';</script>
 </ViewingLayout>

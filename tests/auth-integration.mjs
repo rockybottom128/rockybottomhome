@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import {createServer} from 'node:http';
+import {createHash,randomBytes} from 'node:crypto';
 import {digest} from '../src/server/crypto.ts';
 const base='http://127.0.0.1:4325';
 assert.ok(process.env.RB_ISOLATED_AUTH_TEST==='1','Run npm run test:auth:isolated instead of testing against the user preview');
@@ -76,7 +78,7 @@ try {
  assert.equal((await post('/api/owner-auth/reset-password',{token:recovery,newPassword:password})).status,400,'Reset tokens are one-use');
  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='owner_password_reset'").get().n,1,'Only completed password setup is audited');
  assert.equal((await post('/api/owner-auth/sign-in/email',{email:'owner@example.com',password:'wrong password'})).status,401);
- const login=await post('/api/owner-auth/sign-in/email',{email:'owner@example.com',password});assert.equal(login.status,200);const ownerCookie=cookies(login);
+ const login=await post('/api/owner-auth/sign-in/email',{email:'owner@example.com',password});assert.equal(login.status,200);let ownerCookie=cookies(login);
  await ownerPages(ownerCookie,true);
  assert.equal((await post('/api/owner/visitor-demo',{enabled:false},ownerCookie)).status,200);
  assert.equal((await post('/api/visitor/send',{email:'visitor@example.com'})).status,403);
@@ -372,6 +374,58 @@ try {
  const reviewedDashboard=await (await fetch(base+'/owner/dashboard/',{headers:{cookie:ownerCookie}})).text();
  assert.match(reviewedDashboard,/Review uncertain emails/);assert.match(reviewedDashboard,/Save review — no email sent/);
  assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='email_delivery_reviewed'").get().n,4);
+ // Claude connector: play Claude against the real Worker, login cookie and D1.
+ const claudeClient='http://127.0.0.1:4326/client',claudeReturn='http://localhost:3118/callback';
+ const describe=createServer((request,response)=>{response.setHeader('content-type','application/json');response.end(JSON.stringify({client_id:claudeClient,client_name:'Fixture Claude',redirect_uris:['http://localhost/callback']}));});
+ await new Promise(resolve=>describe.listen(4326,'127.0.0.1',resolve));
+ try{
+  const mcp=(token,method='tools/list',params={},extra={})=>fetch(base+'/mcp',{method:'POST',headers:{'content-type':'application/json',accept:'application/json, text/event-stream',...(token?{authorization:'Bearer '+token}:{}),...extra},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  const refused=await mcp('','tools/list',{},{cookie:ownerCookie});assert.equal(refused.status,401,'A dashboard session does not work on /mcp');
+  const pointer=refused.headers.get('www-authenticate').match(/resource_metadata="([^"]+)"/)[1];
+  const resource=await (await fetch(pointer)).json();assert.equal(resource.resource,base+'/mcp');
+  const server=await (await fetch(resource.authorization_servers[0]+'/.well-known/oauth-authorization-server')).json();
+  assert.equal(server.issuer,base);assert.equal((await fetch(base+'/.well-known/oauth-protected-resource')).status,200);
+  const connectClaude=async()=>{
+   const verifier=randomBytes(32).toString('base64url');
+   const search='?'+new URLSearchParams({response_type:'code',client_id:claudeClient,redirect_uri:claudeReturn,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',state:'s1',scope:'dashboard:read offline_access',resource:base+'/mcp'});
+   const signIn=await fetch(server.authorization_endpoint+search,{redirect:'manual'});assert.equal(signIn.status,303);
+   const signInPath=signIn.headers.get('location');assert.ok(signInPath.startsWith('/owner/?return='));
+   assert.match(await (await fetch(base+signInPath)).text(),/data-next="\/oauth\/authorize\?/);
+   assert.equal((await fetch(base+signInPath,{headers:{cookie:ownerCookie},redirect:'manual'})).headers.get('location'),'/oauth/authorize'+search,'A signed-in owner returns to the approval');
+   const page=await fetch(base+'/oauth/authorize'+search,{headers:{cookie:ownerCookie}});assert.equal(page.status,200);assert.equal(page.headers.get('cache-control'),'no-store');assert.equal(page.headers.get('x-frame-options'),'DENY');
+   const html=await page.text();assert.match(html,/Fixture Claude/);assert.match(html,/owner@example\.com/);
+   assert.equal((await post('/api/owner/claude-connections',{action:'approve',request:search},ownerCookie,'https://attacker.invalid')).status,400);
+   assert.equal((await post('/api/owner/claude-connections',{action:'approve',request:search})).status,401);
+   const approved=await (await post('/api/owner/claude-connections',{action:'approve',request:search},ownerCookie)).json(),back=new URL(approved.location);
+   assert.equal(back.origin+back.pathname,claudeReturn);assert.equal(back.searchParams.get('state'),'s1');
+   const exchanged=await fetch(server.token_endpoint,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:claudeClient,redirect_uri:claudeReturn,code:back.searchParams.get('code'),code_verifier:verifier})});
+   assert.equal(exchanged.status,200);assert.equal(exchanged.headers.get('cache-control'),'no-store');return exchanged.json();
+  };
+  assert.equal((await fetch(base+'/oauth/authorize?client_id=https://attacker.invalid/c&redirect_uri=https://attacker.invalid',{headers:{cookie:ownerCookie},redirect:'manual'})).status,400,'An unknown client is never redirected to');
+  const first=await connectClaude();
+  assert.equal((await (await mcp(first.access_token)).json()).result.tools.length,11);
+  const overview=(await (await mcp(first.access_token,'tools/call',{name:'get_overview',arguments:{}})).json()).result;assert.equal(overview.isError,false);assert.equal(JSON.parse(overview.content[0].text).signed_in_as,'owner@example.com');
+  assert.equal((await fetch(base+'/api/owner/punch-list',{headers:{authorization:'Bearer '+first.access_token}})).status,401,'Claude’s token works only on /mcp');
+  await ownerPages(`Bearer ${first.access_token}`);
+  const renewed=await (await fetch(server.token_endpoint,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:claudeClient,refresh_token:first.refresh_token})})).json();
+  assert.equal((await mcp(renewed.access_token)).status,200);
+  const connectionsPage=await (await fetch(base+'/owner/claude/',{headers:{cookie:ownerCookie}})).text();assert.match(connectionsPage,/Fixture Claude/);
+  assert.equal((await fetch(base+'/owner/claude/',{redirect:'manual'})).status,303);
+  const connectionId=connectionsPage.match(/data-remove-connection="([^"]+)"/)[1];
+  assert.equal((await post('/api/owner/claude-connections',{action:'remove',id:connectionId},ownerCookie)).status,200);
+  assert.equal((await mcp(renewed.access_token)).status,401,'Removal ends access at once');
+  // A real password reset must end Claude's access as well as dashboard sessions.
+  const second=await connectClaude();assert.equal((await mcp(second.access_token)).status,200);
+  db.exec('DELETE FROM request_limits');
+  const mailBefore=db.prepare("SELECT COUNT(*) n FROM local_test_mail WHERE recipient='owner@example.com'").get().n;
+  assert.equal((await post('/api/owner-auth/request-password-reset',{email:'owner@example.com'})).status,200);
+  for(let i=0;i<100&&db.prepare("SELECT COUNT(*) n FROM local_test_mail WHERE recipient='owner@example.com'").get().n===mailBefore;i++)await new Promise(resolve=>setTimeout(resolve,50));
+  const newPassword='Local-only '+crypto.randomUUID();
+  assert.equal((await post('/api/owner-auth/reset-password',{token:mail('owner@example.com').match(/#token=([^\s]+)/)[1],newPassword})).status,200);
+  assert.equal((await mcp(second.access_token)).status,401,'A password reset ends Claude’s access');
+  db.exec('DELETE FROM auth_rate_limit');
+  const again=await post('/api/owner-auth/sign-in/email',{email:'owner@example.com',password:newPassword});assert.equal(again.status,200);ownerCookie=cookies(again);
+ }finally{describe.close();describe.closeAllConnections();}
  // Verify older schema produces actionable errors.
  db.exec('DROP TABLE punch_report_deliveries; DROP TABLE punch_reports; DROP TABLE punch_batches;');
  const oldSchema=await (await fetch(base+'/api/owner/punch-list',{headers:{cookie:ownerCookie}})).json();assert.equal(oldSchema.bulkAvailable,false);assert.equal(oldSchema.reportsAvailable,false);
