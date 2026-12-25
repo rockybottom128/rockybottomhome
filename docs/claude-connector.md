@@ -29,9 +29,8 @@ Tools call the same server functions as the dashboard. License names, numbers an
 
 ## Release
 
-1. Publish to shared dev after approval, then connect a real Claude to `https://rockybottomhome-auth-dev.accts-e61.workers.dev/mcp`.
-2. Take a production recovery point and apply migration 0016.
-3. Merge. The connector stays off in production.
-4. To turn it on, set `CONNECTOR_ENABLED` to `true` in `wrangler.production.json` in a reviewed batch. The production address is `https://rockybottomhome.com/mcp`.
+1. Publish to shared dev after approval, then connect a real Claude to `https://rockybottomhome-auth-dev.accts-e61.workers.dev/mcp`. Done for 0.7.0.0 on 2026-12-25.
+2. Take a production recovery point and apply migration 0016 before 0.7.0.0 goes live.
+3. Merge the update that sets `CONNECTOR_ENABLED` to `true` in `wrangler.production.json`, then connect a real Claude to `https://rockybottomhome.com/mcp`.
 
 Setting the variable back to `false` stops all use at once and keeps the stored connections. Cloudflare bot or firewall rules must let Anthropic's servers (`160.79.104.0/21`) reach `/mcp`, `/oauth/token` and `/.well-known/*`; this has not been checked.
