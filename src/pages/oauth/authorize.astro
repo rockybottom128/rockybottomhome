@@ -5,14 +5,15 @@ import {runtime} from '../../server/runtime';
 import {configured} from '../../server/env';
 import {getOwner} from '../../server/owner-auth';
 import {ConnectError} from '../../server/claude-clients';
-import {clientReturn,connectorEnabled,readApprovalRequest,ReturnToClient,type ApprovalRequest} from '../../server/claude-connections';
+import {clientReturn,connectorEnabled,readApprovalRequest,ReturnToClient,writeScope,type ApprovalRequest} from '../../server/claude-connections';
 const env=runtime();
 if(!configured(env,Astro.request)||!connectorEnabled(env))return new Response('Not found.',{status:404});
 // Sign in first: only an owner can make this site look up a client description.
 const owner=await getOwner(env,Astro.request);
 if(!owner)return Astro.redirect('/owner/?return='+encodeURIComponent('/oauth/authorize'+Astro.url.search),303);
 let approval:ApprovalRequest|undefined,problem='';
-try{approval=await readApprovalRequest(env,Astro.url.searchParams);}
+let changes=false;
+try{approval=await readApprovalRequest(env,Astro.url.searchParams);changes=approval.scope.split(' ').includes(writeScope);}
 catch(error){
  if(error instanceof ReturnToClient)return Astro.redirect(error.location,303);
  problem=error instanceof ConnectError?error.message:'This sign-in request could not be checked. Try connecting again.';
@@ -21,13 +22,13 @@ catch(error){
 ---
 <ViewingLayout title="Connect Claude">
 {approval?<>
-<section class="intro"><p class="eyebrow">OWNER AREA · CONNECT CLAUDE</p><h1>Let Claude read<br /><em>your dashboard?</em></h1></section>
+<section class="intro"><p class="eyebrow">OWNER AREA · CONNECT CLAUDE</p><h1>Let Claude {changes?'use':'read'}<br /><em>your dashboard?</em></h1></section>
 <section class="card login-card">
 <p><strong>{approval.clientName}</strong> from <strong>{approval.clientHost}</strong> is asking to connect as <strong>{owner.email_normalized}</strong>.</p>
 <h2>Claude will be able to</h2>
-<ul><li>Read showings, availability, messages, the punch list, email status, visitor email rules, owner accounts and the activity log.</li><li>See visitors’ names, email addresses, buyer or agent role and brokerage. What it reads becomes part of your Claude conversation.</li></ul>
+<ul><li>Read showings, availability, messages, the punch list, email status, visitor email rules, owner accounts and the activity log.</li><li>See visitors’ names, email addresses, buyer or agent role and brokerage. What it reads becomes part of your Claude conversation.</li>{changes&&<><li>Add, rename, complete and reopen punch-list items, change availability and close conversations.</li><li>After showing you a preview: approve or cancel showings, write to visitors, send unsent booking emails, email punch-list reports to owners, turn visitor booking on or off and change visitor email rules.</li></>}</ul>
 <h2>Claude will not be able to</h2>
-<ul><li>Change anything, send email or messages, or see passwords or license numbers.</li></ul>
+{changes?<><ul><li>Invite or remove owners, send reports to other addresses, record the outcome of an uncertain email, or see passwords or license numbers.</li></ul><p class="notice">Claude asks before its bigger actions. Read each preview, and avoid choosing “Always allow” in Claude for those tools. Every change is listed on the <a href="/owner/claude/">Claude page</a>.</p></>:<ul><li>Change anything, send email or messages, or see passwords or license numbers.</li></ul>}
 <p class="hint">After you connect, you return to <strong>{approval.returnHost}</strong>. Claude stays connected until you remove it, 30 days without use, or 90 days at most.</p>
 {approval.loopback&&<p class="notice warning">This returns to an app on your own computer. Continue only if you are connecting Claude Code there right now.</p>}
 <p class="notice">Continue only if you started this from Claude yourself. If someone sent you this link, cancel.</p>

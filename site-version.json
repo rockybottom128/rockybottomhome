@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.7.1.0",
+  "version": "0.8.0.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "a972cac2851acfcab57a1ac66ee338067dcab883",
-    "version": "0.7.0.0",
+    "commit": "26339952fa7f58abbbe19b76abf4a69b2f6c33b8",
+    "version": "0.7.1.0",
     "stage": "prelaunch"
   },
   "change": {
-    "level": "update",
-    "reason": "Turn on the Claude connector in production and record punch list changes in the activity log"
+    "level": "feature",
+    "reason": "Let Claude make changes from the owner dashboard connector, with previews and a log of what it changed"
   }
 }

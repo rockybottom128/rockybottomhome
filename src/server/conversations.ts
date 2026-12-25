@@ -58,6 +58,10 @@ export async function conversationHistory(env:AppEnv,actor:MessageActor,id:strin
  const entries=rows.slice(0,100).reverse();
  return {thread,entries:actor.role==='owner'?entries:entries.map(e=>({...e,actor_label:e.actor_role==='owner'?'Owner':e.actor_label})),before:rows.length>100?String(entries[0].thread_revision):null};
 }
+/** A verified visitor an owner may start a conversation with, by the same rule the write applies. */
+export async function writableVisitor(env:AppEnv,id:string,now=Date.now()){
+ return env.DB.prepare(`SELECT v.id,v.email_normalized FROM visitors v WHERE v.id=? AND v.email_verified_at IS NOT NULL AND ${eligible}`).bind(id,now-gracePeriod).first<{id:string;email_normalized:string}>();
+}
 export async function changeConversation(env:AppEnv,actor:MessageActor,input:Record<string,unknown>,now=Date.now()){
  await authorize(env,actor);
  const action=input.action;

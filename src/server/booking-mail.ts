@@ -30,12 +30,18 @@ export async function queueOwnerMessage(env:AppEnv,ownerId:string,input:Record<s
  return mailId;
 }
 type Sender=(to:string,subject:string,text:string,key:string)=>Promise<string>;
-/** Claim before sending. Never retry an attempted send whose acceptance is unknown. */
-export async function deliverBookingEmail(env:AppEnv,id:string,send:Sender){
- const claimed=await env.DB.prepare(`UPDATE email_outbox SET status='sending',attempted_at=? WHERE id=? AND status IN ('pending','failed') AND payload_json IS NOT NULL AND created_at IS NOT NULL
+/** The email still matches its booking, and the visit has not passed. Binds the current time twice. */
+const stillCurrent=`payload_json IS NOT NULL AND created_at IS NOT NULL
   AND EXISTS(SELECT 1 FROM bookings b WHERE b.id=email_outbox.booking_id AND b.revision=email_outbox.booking_revision
    AND ((email_outbox.kind='confirmation' AND (b.status='canceled' OR (b.status='approved' AND b.starts_at>?)))
-    OR (email_outbox.kind='followup' AND b.status IN ('requested','approved') AND b.starts_at>?)))
+    OR (email_outbox.kind='followup' AND b.status IN ('requested','approved') AND b.starts_at>?)))`;
+/** What a retry would send, to whom, and whether it can still be sent. */
+export async function readBookingEmail(env:AppEnv,id:string,now=Date.now()){
+ return env.DB.prepare(`SELECT status,kind,booking_id,booking_revision,payload_json,(${stillCurrent}) AS is_current,(SELECT v.email_normalized FROM bookings b JOIN visitors v ON v.id=b.visitor_id WHERE b.id=email_outbox.booking_id AND v.email_verified_at IS NOT NULL) AS recipient FROM email_outbox WHERE id=?`).bind(now,now,id).first<{status:string;kind:string;booking_id:string;booking_revision:number;payload_json:string|null;is_current:number;recipient:string|null}>();
+}
+/** Claim before sending. Never retry an attempted send whose acceptance is unknown. */
+export async function deliverBookingEmail(env:AppEnv,id:string,send:Sender){
+ const claimed=await env.DB.prepare(`UPDATE email_outbox SET status='sending',attempted_at=? WHERE id=? AND status IN ('pending','failed') AND ${stillCurrent}
   RETURNING *`).bind(Date.now(),id,Date.now(),Date.now()).first<BookingEmail & {deduplication_key:string}>();
  if(!claimed)return (await env.DB.prepare('SELECT status FROM email_outbox WHERE id=?').bind(id).first<{status:string}>())?.status??'unavailable';
  let receipt:string;

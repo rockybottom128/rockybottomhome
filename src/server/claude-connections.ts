@@ -5,17 +5,18 @@ import {ConnectError,clientAddress,isLoopback,readClient,redirectAllowed} from '
 // holds its own tokens. They work only on /mcp; dashboard cookies never do.
 const minute=60000,hour=60*minute,day=24*hour;
 export const lifetimes={code:5*minute,access:hour,idle:30*day,connection:90*day,refreshRetry:minute};
-/** Later batches that let Claude change things need a new scope, so an approval to read never grows. */
-export const readScope='dashboard:read';
-const grantedScope=readScope+' offline_access';
+/** Changing things is a separate permission, so an earlier approval to read never grows. */
+export const readScope='dashboard:read',writeScope='dashboard:write';
+/** Claude asks for what it wants; asking for nothing means everything the page offers. */
+const requestedScope=(value:string|null)=>value===null||value.split(' ').includes(writeScope)?`${readScope} ${writeScope} offline_access`:`${readScope} offline_access`;
 
 export const connectorEnabled=(env:Partial<AppEnv>)=>env.CONNECTOR_ENABLED==='true';
 export const connectorAddress=(env:AppEnv)=>env.APP_ORIGIN+'/mcp';
-export const resourceMetadata=(env:AppEnv)=>({resource:connectorAddress(env),authorization_servers:[env.APP_ORIGIN],scopes_supported:[readScope],bearer_methods_supported:['header'],resource_name:'Rocky Bottom owner dashboard'});
+export const resourceMetadata=(env:AppEnv)=>({resource:connectorAddress(env),authorization_servers:[env.APP_ORIGIN],scopes_supported:[readScope,writeScope],bearer_methods_supported:['header'],resource_name:'Rocky Bottom owner dashboard'});
 export const serverMetadata=(env:AppEnv)=>({
  issuer:env.APP_ORIGIN,authorization_endpoint:env.APP_ORIGIN+'/oauth/authorize',token_endpoint:env.APP_ORIGIN+'/oauth/token',
  response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],code_challenge_methods_supported:['S256'],
- token_endpoint_auth_methods_supported:['none'],scopes_supported:[readScope,'offline_access'],
+ token_endpoint_auth_methods_supported:['none'],scopes_supported:[readScope,writeScope,'offline_access'],
  client_id_metadata_document_supported:true,authorization_response_iss_parameter_supported:true,
 });
 
@@ -29,7 +30,7 @@ export function approvalPath(value:unknown,origin:string):string|null {
  try{const url=new URL(value,origin);return url.origin===origin&&url.pathname==='/oauth/authorize'?url.pathname+url.search:null;}catch{return null;}
 }
 
-export type ApprovalRequest={clientId:string;clientName:string;clientHost:string;redirectUri:string;returnHost:string;loopback:boolean;challenge:string;state:string|null};
+export type ApprovalRequest={clientId:string;clientName:string;clientHost:string;redirectUri:string;returnHost:string;loopback:boolean;challenge:string;state:string|null;scope:string};
 /** A request from a genuine client that cannot proceed; the client is told why. */
 export class ReturnToClient extends Error {
  constructor(public location:string){super('This sign-in request is not supported.');}
@@ -47,7 +48,7 @@ export async function readApprovalRequest(env:AppEnv,params:URLSearchParams,fetc
  if(!redirectAllowed(client,redirectUri))throw new ConnectError('This sign-in request would return to an address Claude has not declared.');
  if(state!==null&&state.length>2048)throw new ConnectError('This sign-in request is not valid.');
  const back=new URL(redirectUri),challenge=params.get('code_challenge')??'';
- const request={clientId:client.id,clientName:client.name,clientHost:new URL(client.id).hostname,redirectUri,returnHost:back.hostname,loopback:isLoopback(back),challenge,state};
+ const request={clientId:client.id,clientName:client.name,clientHost:new URL(client.id).hostname,redirectUri,returnHost:back.hostname,loopback:isLoopback(back),challenge,state,scope:requestedScope(params.get('scope'))};
  const refuse=(error:string)=>new ReturnToClient(clientReturn(env,request,{error}));
  if(params.get('response_type')!=='code')throw refuse('unsupported_response_type');
  if(params.get('code_challenge_method')!=='S256'||!/^[\w-]{43}$/.test(challenge))throw refuse('invalid_request');
@@ -58,7 +59,7 @@ export async function readApprovalRequest(env:AppEnv,params:URLSearchParams,fetc
 export async function approveConnection(env:AppEnv,ownerId:string,request:ApprovalRequest,now=Date.now()){
  const code=token();
  const saved=await env.DB.prepare(`INSERT INTO claude_codes(code_digest,owner_id,client_id,client_name,redirect_uri,challenge,scope,expires_at)
-  SELECT ?,id,?,?,?,?,?,? FROM owner_accounts WHERE id=? AND status='active'`).bind(await codeDigest(env,code),request.clientId,request.clientName,request.redirectUri,request.challenge,grantedScope,now+lifetimes.code,ownerId).run();
+  SELECT ?,id,?,?,?,?,?,? FROM owner_accounts WHERE id=? AND status='active'`).bind(await codeDigest(env,code),request.clientId,request.clientName,request.redirectUri,request.challenge,request.scope,now+lifetimes.code,ownerId).run();
  if(saved.meta.changes!==1)throw new ConnectError('Your owner access changed. Sign in again.');
  return clientReturn(env,request,{code});
 }
@@ -142,22 +143,22 @@ export async function exchangeToken(env:AppEnv,params:URLSearchParams,now=Date.n
  return type==='authorization_code'?redeemCode(env,params,clientId,now):refresh(env,params,clientId,now);
 }
 
-export type ConnectedOwner={connectionId:string;ownerId:string;email:string;scopes:string[]};
+export type ConnectedOwner={connectionId:string;clientName:string;ownerId:string;email:string;scopes:string[]};
 /** The active owner behind a request's access token. Cookies are never considered. */
 export async function connectedOwner(env:AppEnv,request:Request,now=Date.now()):Promise<ConnectedOwner|null> {
  const value=/^Bearer (rbh_access_[a-f0-9]{64})$/i.exec(request.headers.get('authorization')??'')?.[1];
  if(!value)return null;
- const row=await env.DB.prepare(`SELECT c.id,c.scope,c.last_used_at,o.id owner_id,o.email_normalized FROM claude_tokens t JOIN claude_connections c ON c.id=t.connection_id JOIN owner_accounts o ON o.id=c.owner_id
-  WHERE t.token_digest=? AND t.kind='access' AND t.expires_at>? AND c.expires_at>? AND o.status='active'`).bind(await tokenDigest(env,value),now,now).first<{id:string;scope:string;last_used_at:number|null;owner_id:string;email_normalized:string}>();
+ const row=await env.DB.prepare(`SELECT c.id,c.client_name,c.scope,c.last_used_at,o.id owner_id,o.email_normalized FROM claude_tokens t JOIN claude_connections c ON c.id=t.connection_id JOIN owner_accounts o ON o.id=c.owner_id
+  WHERE t.token_digest=? AND t.kind='access' AND t.expires_at>? AND c.expires_at>? AND o.status='active'`).bind(await tokenDigest(env,value),now,now).first<{id:string;client_name:string;scope:string;last_used_at:number|null;owner_id:string;email_normalized:string}>();
  if(!row)return null;
  if((row.last_used_at??0)<now-minute)await env.DB.prepare('UPDATE claude_connections SET last_used_at=? WHERE id=?').bind(now,row.id).run();
- return {connectionId:row.id,ownerId:row.owner_id,email:row.email_normalized,scopes:row.scope.split(' ')};
+ return {connectionId:row.id,clientName:row.client_name,ownerId:row.owner_id,email:row.email_normalized,scopes:row.scope.split(' ')};
 }
 
-export type ClaudeConnection={id:string;client_name:string;client_id:string;created_at:number;last_used_at:number|null;expires_at:number;email_normalized:string};
+export type ClaudeConnection={id:string;scope:string;client_name:string;client_id:string;created_at:number;last_used_at:number|null;expires_at:number;email_normalized:string};
 /** All owners share the dashboard, so each can see and remove every connection. */
 export async function listConnections(env:AppEnv,now=Date.now()){
- return (await env.DB.prepare(`SELECT c.id,c.client_name,c.client_id,c.created_at,c.last_used_at,c.expires_at,o.email_normalized FROM claude_connections c JOIN owner_accounts o ON o.id=c.owner_id
+ return (await env.DB.prepare(`SELECT c.id,c.scope,c.client_name,c.client_id,c.created_at,c.last_used_at,c.expires_at,o.email_normalized FROM claude_connections c JOIN owner_accounts o ON o.id=c.owner_id
   WHERE c.expires_at>? AND EXISTS(SELECT 1 FROM claude_tokens t WHERE t.connection_id=c.id AND t.kind='refresh' AND t.expires_at>?) ORDER BY c.created_at DESC`).bind(now,now).all<ClaudeConnection>()).results;
 }
 export async function removeConnection(env:AppEnv,ownerId:string,id:unknown,now=Date.now()){
