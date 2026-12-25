@@ -37,6 +37,10 @@ export async function readPunchList(env:AppEnv,owner:string,params:URLSearchPara
  if(all&&items.results.length>2000)throw new PunchValidationError('Report exceeds 2,000 items. No report was created.');
  return {items:all?items.results:items.results.slice(0,50),hasMore:items.results.length>50,openCount:await openPunchCount(env)};
 }
+/** Activity entry for one item. Batched before the change it records, under the same condition, so both are saved or neither is. */
+function record(env:AppEnv,owner:string,action:string,itemId:string,now:number,condition:string,...values:unknown[]){
+ return env.DB.prepare(`INSERT INTO audit_events(id,actor_id,action,subject_id,created_at) SELECT ?,?,?,?,? WHERE ${condition}`).bind(crypto.randomUUID(),owner,action,itemId,now,...values);
+}
 export async function changePunchList(env:AppEnv,owner:string,input:Record<string,unknown>){
  await active(env,owner);const action=input.action;const now=Date.now();let result;
  if(action==='bulk-create'){
@@ -59,6 +63,7 @@ export async function changePunchList(env:AppEnv,owner:string,input:Record<strin
   }
   await env.DB.batch([
    env.DB.prepare('INSERT INTO punch_batches(id,actor_id,payload) VALUES (?,?,?)').bind(batchId,owner,payload),
+   env.DB.prepare("INSERT INTO audit_events(id,actor_id,action,subject_id,created_at) VALUES (?,?,'punch_items_added',?,?)").bind(crypto.randomUUID(),owner,batchId,now),
    ...labels.map((row,index)=>env.DB.prepare('INSERT INTO punch_tasks(id,label,creator_id,created_at,updated_at) VALUES (?,?,?,?,?)').bind(crypto.randomUUID(),row.label,owner,now+index,now)),
   ]);
   return {ok:true};
@@ -66,15 +71,28 @@ export async function changePunchList(env:AppEnv,owner:string,input:Record<strin
   const itemId=id(input.id),label=text(input.label,120);
   const previous=await env.DB.prepare('SELECT creator_id,label FROM punch_tasks WHERE id=?').bind(itemId).first<{creator_id:string;label:string}>();
   if(previous){if(previous.creator_id===owner&&previous.label===label)return {ok:true};throw new PunchError('This item was already saved. Refresh the list.');}
-  result=await env.DB.prepare('INSERT INTO punch_tasks(id,label,creator_id,created_at,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(itemId,label,owner,now,now).run();
+  result=(await env.DB.batch([
+   record(env,owner,'punch_item_added',itemId,now,'NOT EXISTS(SELECT 1 FROM punch_tasks WHERE id=?)',itemId),
+   env.DB.prepare('INSERT INTO punch_tasks(id,label,creator_id,created_at,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(itemId,label,owner,now,now),
+  ]))[1];
  }else{
   const itemId=id(input.id),rev=revision(input.revision);
   if(action==='edit'){
-   result=await env.DB.prepare('UPDATE punch_tasks SET label=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=?').bind(text(input.label,120),now,itemId,rev).run();
+   const label=text(input.label,120);
+   result=(await env.DB.batch([
+    record(env,owner,'punch_item_renamed',itemId,now,'EXISTS(SELECT 1 FROM punch_tasks WHERE id=? AND revision=? AND label!=?)',itemId,rev,label),
+    env.DB.prepare('UPDATE punch_tasks SET label=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=?').bind(label,now,itemId,rev),
+   ]))[1];
   }else if(action==='complete'){
-   result=await env.DB.prepare('UPDATE punch_tasks SET completed_at=?,completed_by=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=? AND completed_at IS NULL').bind(now,owner,now,itemId,rev).run();
+   result=(await env.DB.batch([
+    record(env,owner,'punch_item_completed',itemId,now,'EXISTS(SELECT 1 FROM punch_tasks WHERE id=? AND revision=? AND completed_at IS NULL)',itemId,rev),
+    env.DB.prepare('UPDATE punch_tasks SET completed_at=?,completed_by=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=? AND completed_at IS NULL').bind(now,owner,now,itemId,rev),
+   ]))[1];
   }else if(action==='reopen'){
-   result=await env.DB.prepare('UPDATE punch_tasks SET completed_at=NULL,completed_by=NULL,updated_at=?,revision=revision+1 WHERE id=? AND revision=? AND completed_at IS NOT NULL').bind(now,itemId,rev).run();
+   result=(await env.DB.batch([
+    record(env,owner,'punch_item_reopened',itemId,now,'EXISTS(SELECT 1 FROM punch_tasks WHERE id=? AND revision=? AND completed_at IS NOT NULL)',itemId,rev),
+    env.DB.prepare('UPDATE punch_tasks SET completed_at=NULL,completed_by=NULL,updated_at=?,revision=revision+1 WHERE id=? AND revision=? AND completed_at IS NOT NULL').bind(now,itemId,rev),
+   ]))[1];
   }else throw new PunchValidationError('Unknown punch list action.');
  }
  if(!result?.meta.changes)throw new PunchError('Change not saved. Another owner may have changed this item. Refresh the list and try again.');

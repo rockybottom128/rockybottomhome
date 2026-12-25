@@ -185,7 +185,7 @@ try {
  assert.equal((await (await fetch(slotPath,{headers:{cookie:visitorCookie}})).json()).slots.length,0);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM bookings').get().n,0);
  const activityDashboard=await (await fetch(base+'/owner/dashboard/',{headers:{cookie:ownerCookie}})).text();
- assert.match(activityDashboard,/Calendar period removed/);assert.match(activityDashboard,/Visitor email verified/);
+ assert.match(activityDashboard,/Calendar period removed/);assert.match(activityDashboard,/Punch list items added/);assert.match(activityDashboard,/55 items/);assert.match(activityDashboard,/Visitor email verified/);
  await post('/api/owner/visitor-demo',{enabled:false},ownerCookie);
  assert.equal((await post('/api/visitor/demo-access',{},visitorCookie)).status,403);
  assert.equal((await fetch(slotPath,{headers:{cookie:visitorCookie}})).status,403);

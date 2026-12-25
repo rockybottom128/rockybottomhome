@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.7.0.0",
+  "version": "0.7.1.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "d529156caf41c05f3edb98d4a5069a3296bcd606",
-    "version": "0.6.10.0",
+    "commit": "a972cac2851acfcab57a1ac66ee338067dcab883",
+    "version": "0.7.0.0",
     "stage": "prelaunch"
   },
   "change": {
-    "level": "feature",
-    "reason": "Let owners connect Claude to read the owner dashboard, with an approval page and a page to remove connections"
+    "level": "update",
+    "reason": "Turn on the Claude connector in production and record punch list changes in the activity log"
   }
 }

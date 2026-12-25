@@ -106,7 +106,7 @@ export const tools:Tool[]=[
   }},
  {name:'list_owners',title:'Owner accounts',description:'Read the owner accounts and whether each is active or invited. Inviting and removing owners is done only in the dashboard.',fields:{},
   run:async({env,owner})=>({owners:(await currentOwners(env)).map(o=>({email:o.email_normalized,status:o.status,you:o.id===owner.ownerId}))})},
- {name:'get_activity',title:'Activity log',description:'Read the latest 50 recorded changes: who did what and when, across showings, availability, messages, email rules, owner accounts and Claude connections.',fields:{},
+ {name:'get_activity',title:'Activity log',description:'Read the latest 50 recorded changes: who did what and when, across showings, availability, messages, the punch list, email rules, owner accounts and Claude connections. Older punch-list changes were not recorded here; list_punch_items still shows who added or completed those items.',fields:{},
   run:async({env})=>({activity:(await readActivity(env)).map(a=>({at:eastern(a.createdAt),who:a.actor,what:a.title,detail:a.detail||null}))})},
 ];
 const threadState:Record<string,string>={needs_owner:'needs an owner reply',waiting_visitor:'waiting for the visitor',resolved:'closed as resolved',external:'continued outside the website'};

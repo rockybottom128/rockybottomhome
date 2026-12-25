@@ -6,11 +6,11 @@ Last verified: **2026-10-10**, after PR #9. This is the repository's operational
 
 Local candidate 0.6.8.0 adds Turnstile only to visitor verification email requests. Before publishing, the owner must provision separate dev/production widgets and matching `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` runtime bindings. No migration or workflow change is needed. See the [owner setup handoff](visitor-antibot.md) for exact destinations, fail-closed behavior, rollout checks and personal AI-agent compatibility. Remote setup and real-widget acceptance are not yet verified; the environment inventory below is not evidence that these new bindings exist.
 
-## Claude connections migration 0016 — pending release preparation
+## Claude connections migration 0016 — applied to production
 
-The 0.7.0.0 batch adds `claude_connections`, `claude_codes` and `claude_tokens`, plus two triggers that delete an owner's Claude connections when the owner stops being active or their password changes. It changes no existing record. Shared dev applies it through the guarded deploy after publication is authorized. For production, take a recovery point and apply 0016 before promoting this code.
+The 0.7.0.0 batch adds `claude_connections`, `claude_codes` and `claude_tokens`, plus two triggers that delete an owner's Claude connections when the owner stops being active or their password changes. It changes no existing record. Shared dev applies it through the guarded deploy after publication is authorized. The owner reported 0016 applied to production, with no migrations pending, in the review of [PR #31](https://github.com/rockybottom128/rockybottomhome/pull/31) on 2026-12-25; this was not checked independently.
 
-`CONNECTOR_ENABLED` is a plain Worker variable, `true` for shared dev and local tests and `false` in `wrangler.production.json`. While it is not `true`, `/mcp`, `/oauth/*` and the two discovery documents answer 404. See [Claude connector](claude-connector.md) for the release steps.
+`CONNECTOR_ENABLED` is a plain Worker variable, `true` in every environment. It was `false` in production for the 0.7.0.0 release. While it is not `true`, `/mcp`, `/oauth/*` and the two discovery documents answer 404. See [Claude connector](claude-connector.md) for the release steps.
 
 ## Email recovery migration 0015 — production release verified
 
