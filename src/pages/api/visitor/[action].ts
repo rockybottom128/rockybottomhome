@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { runtime } from '../../../server/runtime';
 import { configured, body, json, normalizeEmail } from '../../../server/env';
-import { sendVisitorCode, verifyVisitorCode, visitorCookie, getVisitor } from '../../../server/visitor-auth';
+import { sendVisitorCode, verifyVisitorCode, useSignInLink, visitorCookie, getVisitor } from '../../../server/visitor-auth';
 import { verifyVisitorChallenge, VisitorChallengeError } from '../../../server/turnstile';
 import { limit, RateLimitError } from '../../../server/rate-limit';
 import { visitorDemoEnabled } from '../../../server/settings';
@@ -24,6 +24,10 @@ export const POST:APIRoute=async({request,params})=>{
     if(params.action==='verify') {
       const session=await verifyVisitorCode(env,normalizeEmail(input.email),String(input.code??''),ip);
       return session ? json({verified:true},200,{'Set-Cookie':visitorCookie(env,session)}) : json({error:'Invalid or expired code. Request a new code if needed.'},400);
+    }
+    if(params.action==='link') {
+      const session=await useSignInLink(env,input.token,ip);
+      return session?json({verified:true},200,{'Set-Cookie':visitorCookie(env,session)}):json({error:'This link has expired or was already used. Sign in with an emailed code instead.'},400);
     }
     if(params.action==='sign-out') {
       const cookie=request.headers.get('cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith('rb-visitor='))?.slice(11);

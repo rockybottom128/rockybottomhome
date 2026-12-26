@@ -16,6 +16,7 @@ export async function cleanupExpiredRecords(env:Pick<AppEnv,'DB'>,now=Date.now()
   await env.DB.batch([
     env.DB.prepare('DELETE FROM request_limits WHERE key IN (SELECT key FROM request_limits WHERE expires_at<=? ORDER BY expires_at LIMIT ?)').bind(now,batchSize),
     env.DB.prepare('DELETE FROM visitor_sessions WHERE token_digest IN (SELECT token_digest FROM visitor_sessions WHERE expires_at<=? ORDER BY expires_at LIMIT ?)').bind(now,batchSize),
+    env.DB.prepare('DELETE FROM visitor_sign_in_links WHERE token_digest IN (SELECT token_digest FROM visitor_sign_in_links WHERE expires_at<=? ORDER BY expires_at LIMIT ?)').bind(now,batchSize),
     env.DB.prepare('DELETE FROM auth_session WHERE id IN (SELECT id FROM auth_session WHERE expires_at<=? ORDER BY expires_at LIMIT ?)').bind(now,batchSize),
     env.DB.prepare('DELETE FROM auth_verification WHERE id IN (SELECT id FROM auth_verification WHERE expires_at<=? ORDER BY expires_at LIMIT ?)').bind(now,batchSize),
     // Better Auth stores milliseconds; current limiter windows are <=60 seconds.

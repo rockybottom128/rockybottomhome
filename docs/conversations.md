@@ -38,8 +38,17 @@ No migration or infrastructure change is required. Owner notifications, retentio
 
 ## Emails to visitors
 
-When an owner starts a conversation or replies, from the dashboard or through Claude, the visitor is emailed the message itself with a link to `/viewings/messages/`. The email always says to reply on the website, because email replies are not monitored, and that the link leads to signing in. A signed-out visitor who follows it goes to `/viewings/?next=messages` and lands on their messages after entering the code. Only the value `messages` is recognized; it is never used as an address.
+When an owner starts a conversation or replies, from the dashboard or through Claude, the visitor is emailed the message itself with a link to reply. The email always says to reply on the website, because email replies are not monitored.
 
-- The email is saved in `email_outbox` in the same transaction as the message, with the deduplication key `conversation:<entry id>`, so one saved message has at most one email. No migration is needed. The outbox requires a booking, so the email is filed under the conversation's booking or else the visitor's current or latest one, and appears in that booking's email history.
+The main link is `/viewings/link/#<code>`. Its button signs the visitor in without an emailed code and opens their messages. The email went to the address that a code would prove, so it carries the same proof.
+
+- A code works once, for 24 hours after sending, and gives the usual one-hour visitor session. Email rules and the visitor switch are checked again when it is used.
+- It is after the `#`, so it is not sent in the page request or written to request logs. Opening the page does not use it, only the button does, because mail scanners open links.
+- `visitor_sign_in_links` holds only keyed digests. The saved email, the dashboard and Claude's preview show `#one-time-code-added-when-sent` in its place. Each delivery attempt makes a new code. Expired rows are cleaned up with other expired records.
+- Anyone who gets the email before the code is used can sign in as that visitor, and can then read their messages and see, make or cancel their requests. The email asks them not to forward it.
+
+The second link, `/viewings/messages/`, is for later: a signed-out visitor goes to `/viewings/?next=messages` and lands on their messages after entering a code. Only the value `messages` is recognized; it is never used as an address.
+
+- The email is saved in `email_outbox` in the same transaction as the message, with the deduplication key `conversation:<entry id>`, so one saved message has at most one email. The outbox requires a booking, so the email is filed under the conversation's booking or else the visitor's current or latest one, and appears in that booking's email history.
 - Delivery is attempted once, right after saving. A failure never undoes the message. Unsent and uncertain emails appear under Email delivery issues with the same retry and review rules as booking emails. Approving or canceling a booking does not affect them. An unsent one is dropped once the visitor replies or the thread is closed.
 - Visitor email rules apply. These emails have their own allowance of 15 a day and 10 an hour per recipient, so messages cannot use up the approval and cancellation allowance. The total stays at 100 a day; verification codes went from 60 to 45.

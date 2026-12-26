@@ -39,6 +39,29 @@ export async function verifyVisitorCode(env:AppEnv,email:string,entered:string,i
   ]);
   return results[0].meta.changes===1 ? session : null;
 }
+/** The visitor already controls the address this is emailed to, which is all a verification code proves. */
+export async function createSignInLink(env:AppEnv,email:string){
+  const value=token(),now=Date.now();
+  const saved=await env.DB.prepare('INSERT INTO visitor_sign_in_links(token_digest,visitor_id,created_at,expires_at) SELECT ?,id,?,? FROM visitors WHERE email_normalized=? AND email_verified_at IS NOT NULL').bind(await digest('link:'+value,env.OTP_SECRET),now,now+86400000,email).run();
+  if(saved.meta.changes!==1)throw new Error('Verified recipient unavailable');
+  return value;
+}
+/** Trades an unused link for the same one-hour session a code gives. */
+export async function useSignInLink(env:AppEnv,value:unknown,ip:string):Promise<string|null> {
+  await limit(env,'link-ip:'+ip,30,60000);
+  if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))return null;
+  const link=await digest('link:'+value,env.OTP_SECRET),now=Date.now();
+  const visitor=await env.DB.prepare('SELECT v.email_normalized FROM visitor_sign_in_links l JOIN visitors v ON v.id=l.visitor_id WHERE l.token_digest=? AND l.used_at IS NULL AND l.expires_at>?').bind(link,now).first<{email_normalized:string}>();
+  if(!visitor||!await visitorRecipientAllowed(env,visitor.email_normalized))return null;
+  const session=token(),sessionHash=await digest(session,env.OTP_SECRET);
+  // As with codes, the atomic batch lets only one session use a link, even concurrently.
+  const results=await env.DB.batch([
+    env.DB.prepare('INSERT INTO visitor_sessions(token_digest,visitor_id,expires_at) SELECT ?,visitor_id,? FROM visitor_sign_in_links WHERE token_digest=? AND used_at IS NULL AND expires_at>?').bind(sessionHash,now+3600000,link,now),
+    env.DB.prepare('UPDATE visitor_sign_in_links SET used_at=? WHERE token_digest=? AND EXISTS(SELECT 1 FROM visitor_sessions WHERE token_digest=?)').bind(now,link,sessionHash),
+    env.DB.prepare("INSERT INTO audit_events(id,actor_id,action,subject_id,created_at) SELECT ?,visitor_id,'visitor_link_used',visitor_id,? FROM visitor_sessions WHERE token_digest=?").bind(crypto.randomUUID(),now,sessionHash),
+  ]);
+  return results[0].meta.changes===1?session:null;
+}
 export function visitorCookie(env:AppEnv,value:string,maxAge=3600) { return `rb-visitor=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${env.APP_ORIGIN.startsWith('https:')?'; Secure':''}`; }
 export async function getVisitor(env:AppEnv,request:Request) {
   const value=request.headers.get('cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith('rb-visitor='))?.slice(11);

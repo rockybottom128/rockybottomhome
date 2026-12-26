@@ -1,0 +1,21 @@
+---
+export const prerender=false;
+import ViewingLayout from '../../layouts/ViewingLayout.astro';
+import {runtime} from '../../server/runtime';
+import {configured} from '../../server/env';
+import {visitorDemoEnabled} from '../../server/settings';
+// Looks like the email step it replaces. Continue does the signing in.
+const env=runtime(),enabled=configured(env,Astro.request)&&await visitorDemoEnabled(env);
+---
+<ViewingLayout title="Verify your email"><section class="intro"><p class="eyebrow">YOUR MESSAGES</p><h1>Start with<br /><em>your email.</em></h1><p>You came from a link we emailed you, so your email is already verified.</p></section>
+<section class="card login-card">
+ {enabled?<>
+  <p class="notice success">Email verification code not required.</p>
+  <p>Continue to read and reply to your messages.</p>
+  <button id="open-messages" class="button" type="button">Continue to my messages →</button>
+  <p id="link-result" role="status"></p>
+  <p class="hint">The link works once, within 24 hours of the email. After that, <a href="/viewings/messages/">sign in with an emailed code</a>.</p>
+  <noscript>This link needs JavaScript.</noscript>
+ </>:<p class="notice">Visitor access is currently paused. Please check back later.</p>}
+</section></ViewingLayout>
+<script>import '../../scripts/visitor-link';</script>

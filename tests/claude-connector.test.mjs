@@ -245,6 +245,8 @@ function setupChanges(){
  f.db.exec("INSERT INTO calendar_periods VALUES ('p','available',NULL,-1,540,1020);INSERT INTO conversation_threads(id,visitor_id,subject,status,created_at,updated_at,creator_role,creator_id,request_key) VALUES ('c','v','Parking','needs_owner',1,1,'visitor','v','k');INSERT INTO conversation_entries(id,thread_id,actor_role,actor_id,actor_label,kind,body,created_at,thread_revision,request_key,request_signature) VALUES ('e','c','visitor','v','visitor@example.com','message','Where do we park?',1,1,'k','s')");
  return {...f,date};
 }
+// The preview matches the email except for the sign-in code, which exists only in the email.
+const uncoded=text=>text.replace(/#[a-f0-9]{64}/,'#one-time-code-added-when-sent');
 const log=db=>db.prepare('SELECT tool,summary,detail,status,owner_id FROM claude_changes ORDER BY rowid').all().map(r=>({...r}));
 const refusedWith=async(call,pattern,why)=>{const answer=await call;assert.equal(answer.isError,true,why??answer.text);assert.match(answer.text,pattern,why);};
 async function confirm(token,action,details){
@@ -373,9 +375,9 @@ test('messages, reports, visitor booking and email rules change only as previewe
   const {access_token:token}=await connect(),preview=(action,details)=>tool(token,'preview_action',{action,details});
   const reply=await confirm(token,'send_visitor_message',{conversation_id:'c',message:'By the barn.'});
   assert.equal(reply.shown.preview.replying_to.text,'Where do we park?');assert.match(reply.shown.preview.what_happens,/emailed this message.*booking is off/);assert.equal(reply.done.sent,true);
-  assert.match(reply.done.email,/accepted/);assert.equal(mailbox[0].text,reply.shown.preview.email_text);assert.match(mailbox[0].text,/By the barn\..*\/viewings\/messages\//s);assert.deepEqual(mailbox[0].to,['visitor@example.com']);
+  assert.match(reply.done.email,/accepted/);assert.equal(uncoded(mailbox[0].text),reply.shown.preview.email_text);assert.match(mailbox[0].text,/By the barn\..*\/viewings\/link\/#[a-f0-9]{64}\n/s);assert.deepEqual(mailbox[0].to,['visitor@example.com']);
   assert.equal(db.prepare("SELECT status FROM conversation_threads WHERE id='c'").get().status,'waiting_visitor');
-  const started=await confirm(token,'send_visitor_message',{visitor_id:'v',subject:'Gate code',message:'We will meet you.'});assert.ok(started.done.conversation_id);assert.equal(mailbox[1].text,started.shown.preview.email_text);mailbox=[];
+  const started=await confirm(token,'send_visitor_message',{visitor_id:'v',subject:'Gate code',message:'We will meet you.'});assert.ok(started.done.conversation_id);assert.equal(uncoded(mailbox[1].text),started.shown.preview.email_text);mailbox=[];
   await refusedWith(preview('send_visitor_message',{visitor_id:'nobody',subject:'Hi',message:'Hi'}),/verified visitor/);
   await refusedWith(preview('send_visitor_message',{conversation_id:'c',subject:'Hi',message:'Hi'}),/conversation_id to reply/);
   await tool(token,'add_punch_items',{names:['Fix gate']});

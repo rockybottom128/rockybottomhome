@@ -6,6 +6,10 @@ Last verified: **2026-10-10**, after PR #9. This is the repository's operational
 
 Local candidate 0.6.8.0 adds Turnstile only to visitor verification email requests. Before publishing, the owner must provision separate dev/production widgets and matching `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` runtime bindings. No migration or workflow change is needed. See the [owner setup handoff](visitor-antibot.md) for exact destinations, fail-closed behavior, rollout checks and personal AI-agent compatibility. Remote setup and real-widget acceptance are not yet verified; the environment inventory below is not evidence that these new bindings exist.
 
+## Visitor sign-in links migration 0018 — pending release preparation
+
+The 0.8.4.0 batch adds `visitor_sign_in_links`. It changes no existing record. Shared dev applies it through the guarded deploy after publication is authorized. For production, take a recovery point and apply 0018 before promoting this code. Without the table, owner messages are still saved, but their emails are not sent and wait under Email delivery issues, and cleanup of expired records does not run. Older code ignores the table, so a code rollback needs no database change. See [Website conversations](conversations.md).
+
 ## Claude changes migration 0017 — pending release preparation
 
 The 0.8.0.0 batch adds `claude_changes` and `claude_confirmations`. It changes no existing record. Shared dev applies it through the guarded deploy after publication is authorized. For production, take a recovery point and apply 0017 before promoting this code. Older code ignores both tables, so a code rollback needs no database change. See [Claude connector](claude-connector.md).
