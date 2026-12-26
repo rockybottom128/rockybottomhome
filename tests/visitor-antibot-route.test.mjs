@@ -15,7 +15,7 @@ for(const name of ['env','rate-limit','crypto','turnstile']){
 }
 writeFileSync(join(dir,'runtime.mjs'),`let env;export function setEnv(value){env=value}export function runtime(){return env}`);
 writeFileSync(join(dir,'settings.mjs'),`export async function visitorDemoEnabled(){return true}`);
-writeFileSync(join(dir,'visitor-auth.mjs'),`export const calls={send:0,verify:0};export async function sendVisitorCode(){calls.send++}export async function verifyVisitorCode(){calls.verify++;return 'fixture-session'}export function visitorCookie(){return 'fixture-cookie'}export async function getVisitor(){return {id:'fixture-visitor'}}`);
+writeFileSync(join(dir,'visitor-auth.mjs'),`export const calls={send:0,verify:0};export async function sendVisitorCode(){calls.send++}export async function verifyVisitorCode(){calls.verify++;return 'fixture-session'}export async function useSignInLink(){return null}export function visitorCookie(){return 'fixture-cookie'}export async function getVisitor(){return {id:'fixture-visitor'}}`);
 const route=readFileSync('src/pages/api/visitor/[action].ts','utf8').replace(/from '\.\.\/\.\.\/\.\.\/server\/([^']+)'/g,(_,name)=>`from './${name}.mjs'`);
 writeFileSync(join(dir,'route.mjs'),ts.transpileModule(route,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
 const {POST}=await import(pathToFileURL(join(dir,'route.mjs')).href);

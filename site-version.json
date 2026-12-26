@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.8.3.0",
+  "version": "0.8.4.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "224f46047c9bd9498da04f2ff8255f95730bed69",
-    "version": "0.8.2.0",
+    "commit": "e11830e416e0dc0e09cfcbc48b6307087353a2ae",
+    "version": "0.8.3.0",
     "stage": "prelaunch"
   },
   "change": {
     "level": "update",
-    "reason": "Email visitors each owner message with a sign-in link and a note to reply on the website"
+    "reason": "Sign visitors in from message emails with a one-time 24-hour link"
   }
 }

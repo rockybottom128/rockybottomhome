@@ -18,13 +18,14 @@ test('cleanup removes expired auth records but retains active limits, sessions a
   for(const [id,expires] of [['expired',now],['live',now+1]]){
    db.prepare('INSERT INTO request_limits VALUES (?,5,?)').run(id,expires);
    db.prepare('INSERT INTO visitor_sessions(token_digest,visitor_id,expires_at,challenge_generation) VALUES (?,\'verified\',?,?)').run(id,expires,id);
+   db.prepare('INSERT INTO visitor_sign_in_links VALUES (?,\'verified\',0,?,NULL)').run(id,expires);
    db.prepare('INSERT INTO auth_session(id,expires_at,token,created_at,updated_at,user_id) VALUES (?,?,?,0,0,\'owner\')').run(id,expires,id);
    db.prepare('INSERT INTO auth_verification VALUES (?,?,?, ?,0,0)').run(id,id,id,expires);
   }
   db.prepare('INSERT INTO auth_rate_limit VALUES (?,?,1,?)').run('old','old',now-day-1);
   db.prepare('INSERT INTO auth_rate_limit VALUES (?,?,1,?)').run('recent','recent',now-60000);
   await cleanupExpiredRecords(env,now);
-  assert.deepEqual(ids(db,'visitor_sessions','token_digest'),['live']);
+  assert.deepEqual(ids(db,'visitor_sessions','token_digest'),['live']);assert.deepEqual(ids(db,'visitor_sign_in_links','token_digest'),['live']);
   assert.deepEqual(ids(db,'auth_session'),['live']);assert.deepEqual(ids(db,'auth_verification'),['live']);
   assert.deepEqual(ids(db,'auth_rate_limit'),['recent']);
   assert.equal(db.prepare("SELECT count FROM request_limits WHERE key='live'").get().count,5);
