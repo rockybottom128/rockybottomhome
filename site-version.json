@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.8.2.0",
+  "version": "0.8.3.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "94e2ef848208af722d0ecfd4b7cc00363c30d39e",
-    "version": "0.8.1.0",
+    "commit": "224f46047c9bd9498da04f2ff8255f95730bed69",
+    "version": "0.8.2.0",
     "stage": "prelaunch"
   },
   "change": {
     "level": "update",
-    "reason": "Hide the visitor security check once a verification code is sent and show a fresh one only for a resend"
+    "reason": "Email visitors each owner message with a sign-in link and a note to reply on the website"
   }
 }

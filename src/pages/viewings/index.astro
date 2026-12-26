@@ -10,4 +10,4 @@ import { getVisitor } from '../../server/visitor-auth';
 const env=runtime(),enabled=configured(env,Astro.request) && await visitorDemoEnabled(env);
 const visitor=enabled?await getVisitor(env,Astro.request):null;
 ---
-<ViewingLayout title="Verify your email"><VisitorEmail challenge={visitorChallengeConfig(env)} enabled={enabled} email={visitor?.email_normalized} source="public" /></ViewingLayout>
+<ViewingLayout title="Verify your email"><VisitorEmail challenge={visitorChallengeConfig(env)} enabled={enabled} email={visitor?.email_normalized} source="public" next={Astro.url.searchParams.get('next')==='messages'?'messages':undefined} /></ViewingLayout>

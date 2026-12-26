@@ -13,6 +13,13 @@ import {prepareReport,deliverReport,reportHistory,reportDeliveryMode} from './pu
 // Keep these rules here, not in routes, so every caller shares one allowance.
 type Input=Record<string,unknown>;
 
+/** One delivery attempt. Website messages have their own allowance, so they never use up the one for approvals. */
+async function deliverSaved(env:AppEnv,emailId:string){
+ let emailStatus='unknown',localTest=false;
+ try{emailStatus=await deliverBookingEmail(env,emailId,(to,subject,text,key)=>sendMail(env,to,subject,text,key.startsWith('conversation:')?'message':'booking',key));}catch{/* Saved action remains authoritative; the dashboard shows recovery status. */}
+ if(emailStatus==='sent')try{localTest=await deliveredLocally(env,emailId);}catch{/* Label only; the delivery status above stands. */}
+ return {emailStatus,localTest};
+}
 export async function ownerBookingAction(env:AppEnv,ownerId:string,input:Input){
  let result:{id?:string;status?:string;emailId:string};
  if(input.action==='message'){
@@ -22,16 +29,14 @@ export async function ownerBookingAction(env:AppEnv,ownerId:string,input:Input){
   if(typeof input.email_id!=='string'||input.email_id.length>64)throw Error('Invalid email action.');
   result={emailId:input.email_id};
  }else result=await changeBooking(env,{ownerId},input);
- let emailStatus='unknown',localTest=false;
- try{emailStatus=await deliverBookingEmail(env,result.emailId,(to,subject,text,key)=>sendMail(env,to,subject,text,'booking',key));}catch{/* Saved action remains authoritative; the dashboard shows recovery status. */}
- if(emailStatus==='sent')try{localTest=await deliveredLocally(env,result.emailId);}catch{/* Label only; the delivery status above stands. */}
- return {...result,emailStatus,localTest};
+ return {...result,...await deliverSaved(env,result.emailId)};
 }
 
-/** Shared by the owner and visitor message routes; each actor has a separate allowance. */
+/** Shared by the owner and visitor message routes; each actor has a separate allowance. An owner's message is also emailed to the visitor. */
 export async function conversationAction(env:AppEnv,actor:MessageActor,input:Input){
  await limit(env,`conversation:${actor.role}:${actor.id}`,30,60000);
- return changeConversation(env,actor,input);
+ const {emailId,...saved}=await changeConversation(env,actor,input);
+ return emailId?{...saved,...await deliverSaved(env,emailId)}:saved;
 }
 
 export async function emailReviewAction(env:AppEnv,ownerId:string,input:Input){

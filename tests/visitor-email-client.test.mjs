@@ -62,6 +62,12 @@ test('changing the email or entering a code abandons a waiting resend',async t=>
  assert.equal(p.box.hidden,true);await p.pass('late');
  assert.deepEqual(p.sends(),['first','fresh']);assert.equal(p.calls.at(-1).url,'/viewings/status/?source=public');
 });
+test('a visitor who followed a message email lands on their messages',async t=>{
+ for(const [next,url] of [['messages','/viewings/messages/'],['https://evil.test','/viewings/status/?source=public']]){
+  const p=await page(t);p.get('visitor-email-app').dataset.next=next;await p.request();await p.fire(p.codeForm,'submit');
+  assert.equal(p.calls.at(-1).url,url);t.mock.timers.reset();
+ }
+});
 test('a refused first request keeps the email form and starts a new check',async t=>{
  const p=await page(t);p.replies.push('This email is not enabled.');await p.request();
  assert.equal(p.emailForm.hidden,false);assert.equal(p.box.hidden,false);assert.equal(p.status.textContent,prompt);assert.equal(p.resets,1);

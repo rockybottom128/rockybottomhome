@@ -8,6 +8,10 @@ const gracePeriod=30*86400000;
 const eligible="EXISTS(SELECT 1 FROM bookings WHERE visitor_id=v.id AND status IN ('requested','approved') AND ends_at>?)";
 // Deliberately exclude creator identity and retry keys from both public response shapes.
 const threadColumns='id,visitor_id,booking_id,subject,status,revision,created_at,updated_at';
+/** What a visitor is emailed when an owner writes. Replies to the email are not read, so it always says to answer on the website. */
+export function conversationEmail(origin:string,topic:string,message:string){
+ return {subject:'New message about your Rocky Bottom viewing',text:`An owner of Rocky Bottom sent you a message.\n\nTopic: ${topic.replace(/\s+/g,' ')}\n\n${message}\n\n----------\n\nTo reply, please use the website: ${origin}/viewings/messages/\nThe link takes you to the site, where you sign in with this email address and a verification code we email you.\n\nPlease do not reply to this email. Replies are not monitored, so the owners will not see them.`};
+}
 function actorGuard(actor:MessageActor){return actor.role==='owner'?ownerGuard:visitorGuard;}
 async function authorize(env:AppEnv,actor:MessageActor){
  const ok=await env.DB.prepare(`SELECT 1 WHERE ${actorGuard(actor)}`).bind(actor.id).first();
@@ -76,10 +80,10 @@ export async function changeConversation(env:AppEnv,actor:MessageActor,input:Rec
  const revision=action==='create'?0:input.revision;
  if(!Number.isInteger(revision)||Number(revision)<0)throw Error('Invalid conversation revision.');
  const signature=JSON.stringify([action,text,subject,visitorId,bookingId,threadId,revision]);
- const replay=async()=>{
-  const row=await env.DB.prepare('SELECT thread_id,request_signature FROM conversation_entries WHERE actor_role=? AND actor_id=? AND request_key=?').bind(actor.role,actor.id,key).first<{thread_id:string;request_signature:string}>();
+ const replay=async():Promise<{id:string;emailId?:string}|null>=>{
+  const row=await env.DB.prepare("SELECT thread_id,request_signature,(SELECT m.id FROM email_outbox m WHERE m.deduplication_key='conversation:'||e.id) AS email_id FROM conversation_entries e WHERE actor_role=? AND actor_id=? AND request_key=?").bind(actor.role,actor.id,key).first<{thread_id:string;request_signature:string;email_id:string|null}>();
   if(row&&row.request_signature!==signature)throw new ConversationConflict('This send was already used for different content. Refresh before sending again.');
-  return row?{id:row.thread_id}:null;
+  return row?{id:row.thread_id,...(row.email_id?{emailId:row.email_id}:{})}:null;
  };
  const previous=await replay();if(previous)return previous;
  const id=crypto.randomUUID(),entryId=crypto.randomUUID();
@@ -88,6 +92,12 @@ export async function changeConversation(env:AppEnv,actor:MessageActor,input:Rec
  const label=actor.role==='owner'?"(SELECT email_normalized FROM owner_accounts WHERE id=?)":"(SELECT email_normalized FROM visitors WHERE id=?)";
  const nextStatus=action==='resolved'?'resolved':action==='external'?'external':actor.role==='visitor'?'needs_owner':'waiting_visitor';
  const kind=action==='create'||action==='reply'?'message':String(action);
+ // The visitor's email commits with the owner's message, so a saved message always has
+ // one to deliver or retry. The outbox files it under one of the visitor's bookings.
+ const topic=action==='create'?subject:(await env.DB.prepare('SELECT subject FROM conversation_threads WHERE id=?').bind(threadId).first<{subject:string}>())?.subject??'';
+ const emailVisitor=actor.role==='owner'&&kind==='message'?[env.DB.prepare(`INSERT INTO email_outbox(id,booking_id,booking_revision,kind,deduplication_key,due_at,status,payload_json,created_at,actor_id)
+  SELECT ?,b.id,b.revision,'followup','conversation:'||e.id,?,'pending',?,?,e.actor_id FROM conversation_entries e JOIN conversation_threads t ON t.id=e.thread_id JOIN bookings b ON b.visitor_id=t.visitor_id
+  WHERE e.id=? ORDER BY b.id IS t.booking_id DESC,b.status IN ('requested','approved') DESC,b.starts_at DESC LIMIT 1`).bind(crypto.randomUUID(),now,JSON.stringify(conversationEmail(env.APP_ORIGIN,topic,text)),now,entryId)]:[];
  if(action==='create'){
   await env.DB.batch([
    env.DB.prepare(`INSERT INTO conversation_threads(id,visitor_id,booking_id,subject,status,created_at,updated_at,creator_role,creator_id,request_key)
@@ -96,6 +106,7 @@ export async function changeConversation(env:AppEnv,actor:MessageActor,input:Rec
     ON CONFLICT(creator_role,creator_id,request_key) DO NOTHING`).bind(id,bookingId,subject,nextStatus,now,now,actor.role,actor.id,key,visitorId,now-gracePeriod,actor.id,bookingId,bookingId),
    env.DB.prepare(`INSERT INTO conversation_entries(id,thread_id,actor_role,actor_id,actor_label,kind,body,created_at,thread_revision,request_key,request_signature)
     SELECT ?,id,?,?,${label},'message',?,?,1,?,? FROM conversation_threads WHERE id=?`).bind(entryId,actor.role,actor.id,actor.id,text,now,key,signature,id),
+   ...emailVisitor,
   ]);
  }else{
   await env.DB.batch([
@@ -105,6 +116,8 @@ export async function changeConversation(env:AppEnv,actor:MessageActor,input:Rec
     ${kind==='message'?'':"AND t.status NOT IN ('resolved','external')"}
     ON CONFLICT(actor_role,actor_id,request_key) DO NOTHING`).bind(entryId,actor.role,actor.id,actor.id,kind,text,now,Number(revision)+1,key,signature,threadId,revision,actor.id,...(actor.role==='visitor'?[actor.id]:[])),
    env.DB.prepare(`UPDATE conversation_threads SET status=?,revision=revision+1,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM conversation_entries WHERE id=?)`).bind(nextStatus,now,threadId,entryId),
+   // Once the visitor has answered or the thread is closed, an unsent email is out of date.
+   ...(emailVisitor.length?emailVisitor:[env.DB.prepare(`UPDATE email_outbox SET status='canceled' WHERE status IN ('pending','failed') AND deduplication_key IN (SELECT 'conversation:'||id FROM conversation_entries WHERE thread_id=?) AND EXISTS(SELECT 1 FROM conversation_entries WHERE id=?)`).bind(threadId,entryId)]),
   ]);
  }
  const saved=await replay();if(saved)return saved;

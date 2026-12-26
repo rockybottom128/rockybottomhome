@@ -6,7 +6,7 @@ import {allowedVisitorEmail as visitorRecipientAllowed} from './visitor-allowlis
 export class MailDeliveryUncertain extends Error { readonly uncertain=true; }
 // Independent per-database, fixed 24-hour budgets total 100. Public reset requests
 // cannot spend the invitation reserve. Only trusted server callers choose a purpose.
-const dailyBudgets={visitor:60,booking:20,owner:5,'owner-reset':5,report:10} as const;
+const dailyBudgets={visitor:45,booking:20,message:15,owner:5,'owner-reset':5,report:10} as const;
 type MailPurpose=keyof typeof dailyBudgets;
 export async function sendMail(env: AppEnv, to: string, subject: string, text: string, purpose: MailPurpose = 'visitor', deliveryKey?:string, html?:string): Promise<string> {
   to=normalizeEmail(to);

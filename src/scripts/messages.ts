@@ -150,10 +150,10 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
   let saved=false;
   mutating=true;root.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=true);body.readOnly=true;subject.readOnly=true;recipient.disabled=true;status('Saving…');
   try{
-   const result=demo?sampleSend(input):await request<{id:string}>('',input);
+   const result:{id:string;emailStatus?:string;localTest?:boolean}=demo?sampleSend(input):await request('',input);
    saved=true;savedThreadToRefresh=result.id;pending.delete(beforeKey);
    if(action==='create'||action==='reply'){drafts.delete(beforeKey);body.value='';}
-   compose.hidden=true;await loadInbox();await selectThread(result.id);savedThreadToRefresh='';status(demo?'Saved in this sample tab only.':'Saved on the website.');notice.classList.add('success');notice.scrollIntoView({block:'nearest'});
+   compose.hidden=true;await loadInbox();await selectThread(result.id);savedThreadToRefresh='';status(demo?'Saved in this sample tab only.':savedNotice(result));if(!result.emailStatus||result.emailStatus==='sent')notice.classList.add('success');notice.scrollIntoView({block:'nearest'});
   }catch(e){status(saved?'Saved on the website, but history could not refresh. Use Refresh messages.':(e as Error).message,true);}
   finally{mutating=false;root.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=false);body.readOnly=false;subject.readOnly=false;recipient.disabled=!isNew;q<HTMLButtonElement>('[data-new]').disabled=!inbox.visitors.length;updateCloseControls();pageControls();}
  }
@@ -172,6 +172,14 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
  q('[data-back]').onclick=()=>{remember();root.classList.remove('has-selection');};
  root.querySelector<HTMLElement>('[data-switch-role]')?.addEventListener('click',async()=>{remember();owner=!owner;q('[data-close-thread]').hidden=true;selected=null;isNew=false;visitorId='';compose.hidden=true;history.replaceChildren();threadList.replaceChildren();root.classList.remove('has-selection');q('[data-switch-role]').textContent=owner?'Switch to visitor view':'Switch to owner view';root.querySelector('h2')!.textContent=owner?'Messages':'My messages';await loadInbox();status(owner?'Sample owner view':'Sample visitor view · alex@example.com');});
  void loadInbox().then(()=>status('')).catch(e=>status(e.message,true));
+}
+/** The saved message and its email are separate outcomes; only an owner's message has an email. */
+function savedNotice(result:{emailStatus?:string;localTest?:boolean}){
+ if(!result.emailStatus)return 'Saved on the website.';
+ if(result.localTest)return 'Saved on the website. Test mode: the email was saved in the local test inbox and not sent.';
+ if(result.emailStatus==='sent')return 'Saved on the website. The email service accepted the email to the visitor.';
+ if(['failed','pending'].includes(result.emailStatus))return 'Saved on the website, but the email to the visitor was not sent. See Email delivery issues on this page.';
+ return 'Saved on the website, but it is not known whether the email to the visitor was sent. See Email delivery issues on this page.';
 }
 function sampleInbox(){
  const now=Date.now(),visitors=[{id:'sample-a',email_normalized:'alex@example.com'},{id:'sample-b',email_normalized:'jordan@example.com'},{id:'sample-c',email_normalized:'casey@example.com'}];

@@ -12,8 +12,8 @@ Owner-requested update within the 0.4 release family. Branch `rockyadmin/visitor
 - Replies use the last viewed revision. A competing reply or resolution causes a conflict instead of silently clearing newer attention. Refresh loads the new history and retains the draft in the current tab. Drafts are not saved across reloads or sign-out.
 - Retry keys prevent duplicate saved sends. Plain text only, 120-character subjects and 2,000-character message bodies. No attachments, rich HTML, editing or deletion.
 - Refresh messages is explicit. No background polling or real-time delivery yet. Conversation entries provide author/time/status history and appear in the general activity block without message bodies.
-- Messaging does not enqueue or send notification emails. The UI explicitly states this. Existing booking approval/cancellation emails and their delivery issues/history remain separate. The old direct-email compose control is replaced with a link to website messages; the legacy booking-mail API remains for compatibility.
-- Future notifications should link back to `/viewings/messages/` or `/owner/dashboard/#messages`, use a separate durable notification outbox, and deduplicate delivery independently of saved messages. External email replies are not imported.
+- Each owner message is emailed to the visitor; see “Emails to visitors” below. Visitor messages do not email the owners. The old direct-email compose control is replaced with a link to website messages; the legacy booking-mail API remains for compatibility.
+- Future owner notifications should link back to `/owner/dashboard/#messages`. External email replies are not imported.
 
 ## Schema and deployment
 
@@ -34,4 +34,12 @@ Inbox responses load up to 200 threads, eligible recipient responses up to 100 v
 
 The dashboard counter covers all threads needing an owner reply, including unloaded pages. Visitor-group badges and search/needs-reply filters describe loaded threads only. Refresh returns to the newest page and retains current-tab drafts. If a selected new-topic recipient is no longer on the loaded page, the composer requires a fresh recipient choice instead of silently switching to the first visitor. Threads updated during paging can move into an already-read range; refresh the inbox for current ordering. No records are deleted by these limits. Existing conversations remain readable and repliable after the new-topic eligibility window expires or bookings are canceled, subject to the existing sign-in/access controls. Replaying an already-saved create request remains idempotent after expiry.
 
-No migration or infrastructure change is required. Automatic notifications, retention policy, attachments and server-side search remain future work. Tests cover cutoff boundaries, transaction-time eligibility, tied ordering across pages, complete counts, older history, malformed cursors, privacy and authenticated routes.
+No migration or infrastructure change is required. Owner notifications, retention policy, attachments and server-side search remain future work. Tests cover cutoff boundaries, transaction-time eligibility, tied ordering across pages, complete counts, older history, malformed cursors, privacy and authenticated routes.
+
+## Emails to visitors
+
+When an owner starts a conversation or replies, from the dashboard or through Claude, the visitor is emailed the message itself with a link to `/viewings/messages/`. The email always says to reply on the website, because email replies are not monitored, and that the link leads to signing in. A signed-out visitor who follows it goes to `/viewings/?next=messages` and lands on their messages after entering the code. Only the value `messages` is recognized; it is never used as an address.
+
+- The email is saved in `email_outbox` in the same transaction as the message, with the deduplication key `conversation:<entry id>`, so one saved message has at most one email. No migration is needed. The outbox requires a booking, so the email is filed under the conversation's booking or else the visitor's current or latest one, and appears in that booking's email history.
+- Delivery is attempted once, right after saving. A failure never undoes the message. Unsent and uncertain emails appear under Email delivery issues with the same retry and review rules as booking emails. Approving or canceling a booking does not affect them. An unsent one is dropped once the visitor replies or the thread is closed.
+- Visitor email rules apply. These emails have their own allowance of 15 a day and 10 an hour per recipient, so messages cannot use up the approval and cancellation allowance. The total stays at 100 a day; verification codes went from 60 to 45.
