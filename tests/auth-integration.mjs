@@ -261,7 +261,7 @@ try {
  assert.equal(db.prepare("SELECT COUNT(*) n FROM local_test_mail WHERE subject='Message about your Rocky Bottom viewing'").get().n,1);
  const pendingDashboard=await (await fetch(base+`/owner/dashboard/?month=${tomorrow.slice(0,7)}&day=${tomorrow}`,{headers:{cookie:ownerCookie}})).text();
  assert.match(pendingDashboard,/has-pending/);assert.match(pendingDashboard,/Please reply if you need directions/);assert.match(pendingDashboard,/Pending review/);
- // Real website conversations use the same authenticated sessions, but do not send email.
+ // Real website conversations use the same authenticated sessions, and an owner's message is emailed.
  const conversationInput={action:'create',subject:'Question before our viewing',body:'Can our agent join us? '+ '好'.repeat(1400),request_key:crypto.randomUUID()};
  for(const role of ['owner','visitor'])assert.equal((await fetch(base+'/api/'+role+'/messages')).status,401);
  assert.equal((await post('/api/visitor/messages',conversationInput,visitorCookie,'https://attacker.invalid')).status,400);
@@ -272,7 +272,10 @@ try {
  assert.match(await (await fetch(base+'/owner/dashboard/',{headers:{cookie:ownerCookie}})).text(),/data-message-count[^>]*>1</);
  const answer={action:'reply',thread_id:thread.id,revision:1,body:'Yes, your agent is welcome.',request_key:crypto.randomUUID()};
  assert.equal((await post('/api/owner/messages',answer,secondCookie)).status,401);
- assert.equal((await post('/api/owner/messages',answer,ownerCookie)).status,200);
+ const answered=await post('/api/owner/messages',answer,ownerCookie);assert.equal(answered.status,200);assert.equal((await answered.json()).emailStatus,'sent');
+ assert.match(db.prepare("SELECT body FROM local_test_mail WHERE subject='New message about your Rocky Bottom viewing'").get().body,/Yes, your agent is welcome\./);
+ const signedOut=await fetch(base+'/viewings/messages/',{redirect:'manual'});assert.equal(signedOut.status,303);assert.match(signedOut.headers.get('location'),/\/viewings\/\?next=messages$/);
+ assert.match(await (await fetch(base+'/viewings/?next=messages')).text(),/data-next="messages"/);assert.doesNotMatch(await (await fetch(base+'/viewings/?next=//evil.test')).text(),/data-next/);
  const full=await (await fetch(base+'/api/visitor/messages?thread='+thread.id,{headers:{cookie:visitorCookie}})).json();assert.equal(full.entries.length,2);assert.equal(full.thread.status,'waiting_visitor');assert.equal(full.entries[1].actor_label,'Owner');
  assert.equal(inbox.attention,1);assert.equal(inbox.next,null);
  for(const query of ['after=bad','visitors_after=bad','thread='+thread.id+'&before=-1'])assert.equal((await fetch(base+'/api/owner/messages?'+query,{headers:{cookie:ownerCookie}})).status,400);
@@ -297,8 +300,9 @@ try {
  assert.equal((await post('/api/visitor/bookings',{id:booking.id,revision:2,action:'cancel',reason:'Cancel this test request'},visitorCookie)).status,200);
  assert.equal((await (await fetch(slotPath,{headers:{cookie:visitorCookie}})).json()).slots.length,8);
  const requestDashboard=await (await fetch(base+`/owner/dashboard/?month=${tomorrow.slice(0,7)}&day=${tomorrow}`,{headers:{cookie:ownerCookie}})).text();assert.match(requestDashboard,/Example Agent/);assert.match(requestDashboard,/Viewing canceled/);
- assert.equal(db.prepare('SELECT COUNT(*) n FROM access_jobs').get().n,0);assert.equal(db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='sent'").get().n,3);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM access_jobs').get().n,0);assert.equal(db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='sent'").get().n,4);
  assert.equal(await mailBudget('booking'),3,'Owner and visitor booking routes use the booking allowance');
+ assert.equal(await mailBudget('message'),1,'Website messages have their own allowance');
  assert.equal(await mailBudget('visitor'),2,'Booking emails do not spend verification capacity');
  assert.match(mail('visitor@example.com'),/Cancel this test request/);
  assert.equal((await post('/api/owner/bookings',{...messageInput,revision:3,request_key:crypto.randomUUID()},ownerCookie)).status,409);

@@ -86,15 +86,15 @@ test('exhausted verification budget cannot starve booking, reset, invitation or 
   globalThis.fetch=async()=>{calls++;return Response.json({id:'receipt'})};
   db.exec("INSERT INTO owner_accounts VALUES ('o','owner@example.com',NULL,'active',0)");
   db.exec("INSERT INTO punch_reports VALUES ('r','o',0,'{}','[]'); INSERT INTO punch_report_deliveries(id,report_id,recipient,include_attribution,status) VALUES ('d','r','owner@example.com',0,'sending')");
-  for(let i=0;i<60;i++)await sendMail(env,`guest${i}@example.com`,'Verification','code');
+  for(let i=0;i<45;i++)await sendMail(env,`guest${i}@example.com`,'Verification','code');
   await assert.rejects(sendMail(env,'extra@example.com','Verification','code'),RateLimitError);
-  assert.equal(calls,60);
-  for(const purpose of ['booking','owner-reset','owner','report'])await sendMail(env,'owner@example.com','Notice','body',purpose,purpose==='report'?'d':undefined);
-  assert.equal(calls,64);
+  assert.equal(calls,45);
+  for(const purpose of ['booking','message','owner-reset','owner','report'])await sendMail(env,'owner@example.com','Notice','body',purpose,purpose==='report'?'d':undefined);
+  assert.equal(calls,50);
   await assert.rejects(sendMail(env,'blocked@elsewhere.test','Booking','body','booking'),/not enabled/);
   await assert.rejects(sendMail(env,'stranger@example.com','Reset','body','owner-reset'),/not authorized/);
   await assert.rejects(sendMail(env,'owner@example.com','Report','body','report','wrong-delivery'),/not authorized/);
-  assert.equal(calls,64,'Isolated budgets never bypass recipient authorization');
+  assert.equal(calls,50,'Isolated budgets never bypass recipient authorization');
  }finally{globalThis.fetch=original;db.close();}
 });
 
@@ -108,8 +108,8 @@ test('verification recipient bursts cannot spend owner limits or the shared veri
   for(let i=0;i<65;i++)await assert.rejects(sendMail(env,'owner@example.com','Code','body'),RateLimitError);
   await sendMail(env,'owner@example.com','Invite','body','owner');
   await sendMail(env,'owner@example.com','Reset','body','owner-reset');
-  for(let i=0;i<50;i++)await sendMail(env,`other${i}@example.com`,'Code','body');
-  assert.equal(calls,62,'Rejected recipient bursts must not burn the verification budget');
+  for(let i=0;i<35;i++)await sendMail(env,`other${i}@example.com`,'Code','body');
+  assert.equal(calls,47,'Rejected recipient bursts must not burn the verification budget');
   await assert.rejects(sendMail(env,'last@example.com','Code','body'),RateLimitError);
  }finally{globalThis.fetch=original;db.close();}
 });

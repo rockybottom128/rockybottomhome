@@ -1,16 +1,17 @@
 ---
 import type { VisitorChallengeConfig } from '../server/turnstile';
-interface Props { enabled:boolean; email?:string; source:'public'|'mls'; challenge:VisitorChallengeConfig; compact?:boolean }
-const {enabled,email,source,challenge,compact=false}=Astro.props;
+interface Props { enabled:boolean; email?:string; source:'public'|'mls'; challenge:VisitorChallengeConfig; compact?:boolean; next?:'messages' }
+const {enabled,email,source,challenge,compact=false,next}=Astro.props;
 ---
 {!compact&&<section class="intro"><p class="eyebrow">{source==='mls'?'MLS VIEWING REQUEST':'PLAN A VIEWING'}</p><h1>Start with<br /><em>your email.</em></h1><p>{email?'Your email is verified. Continue to your details and the shared booking calendar.':'Verify your email before continuing.'} Booking requests are saved and hold a time pending owner approval. Identity and agent checks remain simulated.</p>{email&&<a href="/viewings/status/">My viewing requests →</a>}</section>}
-<section class="card login-card" id="visitor-email-app" data-source={source}>
+<section class="card login-card" id="visitor-email-app" data-source={source} data-next={next}>
   {compact&&<h2>Your account</h2>}
   <p id="email-verified" hidden={!email}>Email verified{email?`: ${email}`:''}. Your visitor record is saved. You can continue to the visitor details and shared booking calendar.</p>
   {email && <p><a class="button" href={`/viewings/demo/?source=${source}`}>Continue to viewing request →</a></p>}
   <button id="visitor-signout" class="text-button" hidden={!email}>Use a different email</button>
   <div id="email-entry" hidden={!!email}>
     {!enabled&&<p class="notice">Visitor verification and booking are currently paused. Please check back later.</p>}
+    {enabled&&!email&&next==='messages'&&<p class="notice">Sign in with your email to read and reply to your messages.</p>}
     {enabled&&!challenge&&<p class="notice">The security check is temporarily unavailable. Please try again later.</p>}
     {enabled&&!email&&challenge&&<div id="visitor-challenge" data-mode={challenge.mode} data-site-key={challenge.mode==='managed'?challenge.siteKey:undefined}>
       <p data-challenge-status role="status">{challenge.mode==='local-test'?'Local test security check: no external verification.':'Complete the security check to request a code.'}</p>

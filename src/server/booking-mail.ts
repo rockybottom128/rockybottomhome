@@ -1,5 +1,5 @@
 import type {AppEnv} from './env';
-export type BookingEmail={id:string;booking_id:string;booking_revision:number;kind:string;status:string;payload_json:string;created_at:number;attempted_at:number|null;sent_at:number|null;provider_message_id:string|null;recovery_outcome:string|null};
+export type BookingEmail={id:string;booking_id:string;booking_revision:number;kind:string;status:string;payload_json:string;created_at:number;attempted_at:number|null;sent_at:number|null;provider_message_id:string|null;recovery_outcome:string|null;conversation:number;awaiting_visitor:number};
 export class MessageConflict extends Error {}
 export function bookingEmailText(status:string,start:number,end:number,reason:string,origin:string){
  const date=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyle:'full',timeStyle:'short'});
@@ -30,11 +30,15 @@ export async function queueOwnerMessage(env:AppEnv,ownerId:string,input:Record<s
  return mailId;
 }
 type Sender=(to:string,subject:string,text:string,key:string)=>Promise<string>;
-/** The email still matches its booking, and the visit has not passed. Binds the current time twice. */
+/** Emails about website messages, which do not depend on the state of a booking. */
+export const conversationMail="email_outbox.deduplication_key LIKE 'conversation:%'";
+/** The visitor has not answered since, and the thread is still open. */
+const awaitingVisitor=`EXISTS(SELECT 1 FROM conversation_entries n JOIN conversation_threads t ON t.id=n.thread_id WHERE n.id=substr(email_outbox.deduplication_key,14) AND t.status='waiting_visitor')`;
+/** The email still matches its conversation, or its booking when the visit has not passed. Binds the current time twice. */
 const stillCurrent=`payload_json IS NOT NULL AND created_at IS NOT NULL
-  AND EXISTS(SELECT 1 FROM bookings b WHERE b.id=email_outbox.booking_id AND b.revision=email_outbox.booking_revision
+  AND CASE WHEN ${conversationMail} THEN ${awaitingVisitor} ELSE EXISTS(SELECT 1 FROM bookings b WHERE b.id=email_outbox.booking_id AND b.revision=email_outbox.booking_revision
    AND ((email_outbox.kind='confirmation' AND (b.status='canceled' OR (b.status='approved' AND b.starts_at>?)))
-    OR (email_outbox.kind='followup' AND b.status IN ('requested','approved') AND b.starts_at>?)))`;
+    OR (email_outbox.kind='followup' AND b.status IN ('requested','approved') AND b.starts_at>?))) END`;
 /** What a retry would send, to whom, and whether it can still be sent. */
 export async function readBookingEmail(env:AppEnv,id:string,now=Date.now()){
  return env.DB.prepare(`SELECT status,kind,booking_id,booking_revision,payload_json,(${stillCurrent}) AS is_current,(SELECT v.email_normalized FROM bookings b JOIN visitors v ON v.id=b.visitor_id WHERE b.id=email_outbox.booking_id AND v.email_verified_at IS NOT NULL) AS recipient FROM email_outbox WHERE id=?`).bind(now,now,id).first<{status:string;kind:string;booking_id:string;booking_revision:number;payload_json:string|null;is_current:number;recipient:string|null}>();
@@ -67,7 +71,7 @@ export async function bookingEmails(env:AppEnv,bookingIds:string[]){
  const emails:BookingEmail[]=[];
  for(let i=0;i<bookingIds.length;i+=90){
   const ids=bookingIds.slice(i,i+90);
-  emails.push(...(await env.DB.prepare(`SELECT id,booking_id,booking_revision,kind,status,payload_json,created_at,attempted_at,sent_at,provider_message_id,recovery_outcome FROM email_outbox WHERE booking_id IN (${ids.map(()=>'?').join(',')}) AND created_at IS NOT NULL ORDER BY created_at DESC`).bind(...ids).all<BookingEmail>()).results);
+  emails.push(...(await env.DB.prepare(`SELECT id,booking_id,booking_revision,kind,status,payload_json,created_at,attempted_at,sent_at,provider_message_id,recovery_outcome,${conversationMail} AS conversation,${awaitingVisitor} AS awaiting_visitor FROM email_outbox WHERE booking_id IN (${ids.map(()=>'?').join(',')}) AND created_at IS NOT NULL ORDER BY created_at DESC`).bind(...ids).all<BookingEmail>()).results);
  }
  return emails.sort((a,b)=>b.created_at-a.created_at);
 }

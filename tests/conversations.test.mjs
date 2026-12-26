@@ -111,7 +111,8 @@ test('either side starts threads; visitor grouping and shared attention count th
  const b=await changeConversation(env,owner,create());assert.equal((await conversationHistory(env,visitor,b.id)).thread.status,'waiting_visitor');
  await changeConversation(env,visitor,reply(b.id,1));await changeConversation(env,visitor,reply(a.id,3));assert.equal(await conversationCount(env),2);
  assert.equal((await conversationInbox(env,owner)).threads.length,2);
- assert.equal(db.prepare('SELECT COUNT(*) n FROM email_outbox').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM email_outbox').get().n,2,'Only the two owner messages are emailed');
+ assert.deepEqual(db.prepare('SELECT DISTINCT status FROM email_outbox').all().map(r=>r.status),['canceled'],'The visitor answered both before they were sent');
  }finally{db.close();}
 });
 test('isolation, verification, eligibility, owner removal and booking ownership are enforced',async()=>{

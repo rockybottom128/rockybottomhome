@@ -5,7 +5,7 @@ import {conversationAction,ownerBookingAction,punchListAction,punchReportAction}
 import {changeCalendar,readCalendar} from './availability.ts';
 import {bookingEmailText,readBookingEmail} from './booking-mail.ts';
 import type {SavedBooking} from './bookings.ts';
-import {conversationHistory,writableVisitor} from './conversations.ts';
+import {conversationEmail,conversationHistory,writableVisitor} from './conversations.ts';
 import {readPunchList} from './punch-list.ts';
 import {reportDeliveryMode} from './punch-reports.ts';
 import {currentOwners} from './owner-dashboard.ts';
@@ -136,35 +136,37 @@ const confirmed:Definition<ConfirmedChange>[]=[
     show:{what_happens:'The showing is canceled for good and the visitor is emailed.',showing:time,current_status:row.status==='requested'?'pending':'approved',visitor:person,email_text:bookingEmailText('canceled',row.starts_at,row.ends_at,words,env.APP_ORIGIN)},
     apply:async()=>({request_id:row.id,status:'canceled',...emailed(await ownerBookingAction(env,owner.ownerId,{action:'cancel',id:row.id,revision:row.revision,reason:words}))})};
   }},
- {name:'send_visitor_message',title:'Write to a visitor',description:'Reply in a website conversation, or start one with a visitor. The visitor sees it on the website; no email is sent. It cannot be edited or deleted. Give conversation_id to reply, or visitor_id and subject to start a conversation.',outside:true,
+ {name:'send_visitor_message',title:'Write to a visitor',description:'Reply in a website conversation, or start one with a visitor. It is saved on the website and emailed to the visitor, with a link to sign in and reply there. It cannot be edited or deleted. Give conversation_id to reply, or visitor_id and subject to start a conversation.',outside:true,
   fields:{conversation_id:text('The conversation to reply in, from list_conversations.'),visitor_id:text('The visitor to start a conversation with, from list_conversations.'),subject:text('Subject of a new conversation.',undefined,120),message:text('The message, up to 2000 characters. The visitor reads it word for word.',undefined,2000)},required:['message'],
   plan:async({env,owner},{conversation_id,visitor_id,subject,message})=>{
    const body=String(message).trim();if(!body)throw new ToolError('Give the message text.');
    if(!oneOf(conversation_id,visitor_id)||oneOf(visitor_id,subject))throw new ToolError('Give conversation_id to reply, or visitor_id and subject to start a conversation.');
-   const effect='The visitor can read this on the website, from an owner. No email is sent, and it cannot be edited or deleted.'+(await visitorDemoEnabled(env)?'':' Visitor booking is off, so the visitor cannot read it until that is turned on.');
+   const effect='The visitor is emailed this message, and can read it on the website, from an owner. It cannot be edited or deleted.'+(await visitorDemoEnabled(env)?'':' Visitor booking is off, so the visitor cannot sign in to reply until that is turned on.');
+   const letter=(topic:string)=>{const {subject:email_subject,text:email_text}=conversationEmail(env.APP_ORIGIN,topic,body);return {email_subject,email_text};};
+   const delivery=(saved:object)=>'emailStatus' in saved?emailed(saved as {emailStatus:string;localTest:boolean}):{email:'not sent'};
    if(conversation_id!==undefined){
     const {thread,entries}=await conversationHistory(env,actor(owner),String(conversation_id));
     const to=(await env.DB.prepare('SELECT email_normalized FROM visitors WHERE id=?').bind(thread.visitor_id).first<{email_normalized:string}>())?.email_normalized??'unknown';
     const last=entries.filter(e=>e.kind==='message').at(-1);
     return {summary:'Replied to a visitor',detail:`${to} · ${quote(thread.subject)}`,target:{conversation:thread.id,revision:thread.revision},
-     show:{what_happens:effect,visitor_email:to,subject:thread.subject,replying_to:last?{from:last.actor_role,text:last.body}:null,message:body,...(['resolved','external'].includes(thread.status)?{note:'This conversation is closed. Replying reopens it.'}:{})},
-     apply:async key=>{await conversationAction(env,actor(owner),{action:'reply',thread_id:thread.id,revision:thread.revision,body,request_key:key});return {conversation_id:thread.id,revision:thread.revision+1,sent:true};}};
+     show:{what_happens:effect,visitor_email:to,subject:thread.subject,replying_to:last?{from:last.actor_role,text:last.body}:null,message:body,...letter(thread.subject),...(['resolved','external'].includes(thread.status)?{note:'This conversation is closed. Replying reopens it.'}:{})},
+     apply:async key=>{const saved=await conversationAction(env,actor(owner),{action:'reply',thread_id:thread.id,revision:thread.revision,body,request_key:key});return {conversation_id:thread.id,revision:thread.revision+1,sent:true,...delivery(saved)};}};
    }
    const to=await writableVisitor(env,String(visitor_id)),title=String(subject).trim();
    if(!to)throw new ToolError('A new conversation needs a verified visitor with a current showing, or one that ended less than 30 days ago.');
    if(!title)throw new ToolError('Give a subject.');
    return {summary:'Started a conversation with a visitor',detail:`${to.email_normalized} · ${quote(title)}`,target:{visitor:to.id},
-    show:{what_happens:effect,visitor_email:to.email_normalized,subject:title,message:body},
-    apply:async key=>({conversation_id:(await conversationAction(env,actor(owner),{action:'create',visitor_id:to.id,subject:title,body,request_key:key})).id,sent:true})};
+    show:{what_happens:effect,visitor_email:to.email_normalized,subject:title,message:body,...letter(title)},
+    apply:async key=>{const saved=await conversationAction(env,actor(owner),{action:'create',visitor_id:to.id,subject:title,body,request_key:key});return {conversation_id:saved.id,sent:true,...delivery(saved)};}};
   }},
- {name:'retry_booking_email',title:'Send an unsent booking email',description:'Send a booking email that was saved but not sent. An email whose outcome is unknown cannot be sent again from here.',outside:true,
+ {name:'retry_booking_email',title:'Send an unsent booking email',description:'Send a booking or website-message email that was saved but not sent. An email whose outcome is unknown cannot be sent again from here.',outside:true,
   fields:{email_id:text('The email_id from list_email_issues or list_showings.')},required:['email_id'],
   plan:async({env,owner},{email_id})=>{
    const email=await readBookingEmail(env,String(email_id));
    if(!email)throw new ToolError('There is no booking email with that ID.');
    if(['sending','uncertain'].includes(email.status))throw new ToolError('The outcome of this email is unknown, so it may already have arrived. An owner needs to check it on the website.');
    if(!['pending','failed'].includes(email.status))throw new ToolError(`This email does not need sending: ${describeEmail(email.status)}.`);
-   if(!email.is_current||!email.recipient)throw new ToolError('This email no longer matches its showing, so it cannot be sent.');
+   if(!email.is_current||!email.recipient)throw new ToolError('This email is out of date, so it cannot be sent.');
    const {subject,text:words}=JSON.parse(email.payload_json!) as {subject:string;text:string};
    return {summary:'Sent an unsent booking email',detail:`${email.recipient} · ${quote(subject)}`,target:{email:email_id,status:email.status,request:email.booking_id,request_revision:email.booking_revision},
     show:{what_happens:'The visitor is emailed.',to:email.recipient,subject,email_text:words},

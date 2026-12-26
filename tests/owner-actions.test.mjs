@@ -109,10 +109,44 @@ test('messages and email reviews keep their own allowances',async()=>{
  const {db}=setup();try{
   booking(db);
   const sent=await call('messages',{action:'create',visitor_id:'v',subject:'Parking',body:'Use the lower drive.',request_key:uuid()});
-  assert.equal(sent.status,200);assert.equal(count(db,'conversation_threads'),1);assert.equal(count(db,'local_test_mail'),0);
+  assert.equal(sent.status,200);assert.equal(count(db,'conversation_threads'),1);assert.equal(count(db,'local_test_mail'),1);
   await spend(29,()=>call('messages',{action:'unknown'}));
   await spend(30,()=>call('email-recovery',{kind:'unknown'}));
   assert.equal((await call('messages')).threads.length,1);assert.equal((await call('email-recovery')).status,200);
+ }finally{db.close();}
+});
+test('an owner message is emailed once with the message, the sign-in link and where to reply',async()=>{
+ const {db}=setup();try{
+  booking(db);
+  const input={action:'create',visitor_id:'v',subject:'Parking\nnotes',body:'Use the lower drive.',request_key:uuid()},sent=await call('messages',input);
+  assert.equal(sent.emailStatus,'sent');assert.equal(sent.localTest,true);assert.equal(sent.emailId,undefined);
+  const mail=db.prepare('SELECT * FROM local_test_mail').get();
+  assert.equal(mail.recipient,'visitor@example.com');
+  for(const part of [/Topic: Parking notes/,/Use the lower drive\./,/http:\/\/127\.0\.0\.1:4325\/viewings\/messages\//,/To reply, please use the website/,/sign in with this email address/,/Replies are not monitored/])assert.match(mail.body,part);
+  assert.doesNotMatch(mail.body,/a@example\.com/,'The owner address stays private');
+  assert.equal((await call('messages',input)).id,sent.id);assert.equal(count(db,'local_test_mail'),1,'A retried send is not emailed again');
+  const reply=await call('messages',{action:'reply',thread_id:sent.id,revision:1,body:'Gate is open.',request_key:uuid()});
+  assert.equal(reply.emailStatus,'sent');assert.equal(count(db,'local_test_mail'),2);
+  const closed=await call('messages',{action:'resolved',thread_id:sent.id,revision:2,request_key:uuid()});
+  assert.equal(closed.emailStatus,undefined);assert.equal(count(db,'local_test_mail'),2);
+ }finally{db.close();}
+});
+test('an unsent message email survives booking changes, can be retried, and lapses once answered',async()=>{
+ const {db}=setup();try{
+  booking(db);db.exec("INSERT INTO visitor_blocklist_entries(id,kind,value) VALUES ('x','email','visitor@example.com')");
+  const block=()=>db.exec("DELETE FROM visitor_allowlist_entries"),allow=()=>db.exec("INSERT INTO visitor_allowlist_entries(id,kind,value) VALUES ('ok','email','visitor@example.com')");
+  await call('messages');db.exec("UPDATE visitor_allowlist_state SET initialized=1");block();
+  const sent=await call('messages',{action:'create',visitor_id:'v',subject:'Parking',body:'Use the lower drive.',request_key:uuid()});
+  assert.equal(sent.status,200);assert.equal(sent.emailStatus,'failed');assert.equal(count(db,'conversation_entries'),1,'The message is saved regardless');
+  assert.equal((await dashboard.outstandingBookingEmails(state.env)).length,1);
+  const id=db.prepare('SELECT id FROM email_outbox').get().id,status=()=>db.prepare('SELECT status FROM email_outbox WHERE id=?').get(id).status;
+  allow();assert.equal((await call('bookings',{action:'approve',id:'booking',revision:1,acknowledge_simulation:true})).status,200);
+  assert.equal(status(),'failed','Approving the booking does not replace the message');
+  assert.equal((await call('bookings',{action:'send-email',email_id:id})).emailStatus,'sent');
+  block();const again=await call('messages',{action:'reply',thread_id:sent.id,revision:1,body:'Anything else?',request_key:uuid()});assert.equal(again.emailStatus,'failed');
+  assert.equal((await call('messages',{action:'resolved',thread_id:sent.id,revision:2,request_key:uuid()})).status,200);allow();
+  const late=db.prepare("SELECT id,status FROM email_outbox WHERE status='canceled'").get();assert.ok(late);
+  assert.equal((await call('bookings',{action:'send-email',email_id:late.id})).emailStatus,'canceled');
  }finally{db.close();}
 });
 test('owner actions refuse a request without an active owner',async()=>{
