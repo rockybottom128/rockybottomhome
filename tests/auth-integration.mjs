@@ -274,6 +274,12 @@ try {
  assert.equal((await post('/api/owner/messages',answer,secondCookie)).status,401);
  const answered=await post('/api/owner/messages',answer,ownerCookie);assert.equal(answered.status,200);assert.equal((await answered.json()).emailStatus,'sent');
  assert.match(db.prepare("SELECT body FROM local_test_mail WHERE subject='New message about your Rocky Bottom viewing'").get().body,/Yes, your agent is welcome\./);
+ const linkCode=db.prepare("SELECT body FROM local_test_mail WHERE subject='New message about your Rocky Bottom viewing'").get().body.match(/viewings\/link\/#([a-f0-9]{64})/)[1];
+ assert.match(await (await fetch(base+'/viewings/link/')).text(),/Email verification code not required\.[^]*id="open-messages"/);
+ assert.equal((await post('/api/visitor/link',{token:linkCode},'','https://attacker.invalid')).status,400);
+ const linked=await post('/api/visitor/link',{token:linkCode});assert.equal(linked.status,200);
+ assert.equal((await fetch(base+'/viewings/messages/',{headers:{cookie:cookies(linked)},redirect:'manual'})).status,200);
+ assert.equal((await post('/api/visitor/link',{token:linkCode})).status,400,'A link works once');
  const signedOut=await fetch(base+'/viewings/messages/',{redirect:'manual'});assert.equal(signedOut.status,303);assert.match(signedOut.headers.get('location'),/\/viewings\/\?next=messages$/);
  assert.match(await (await fetch(base+'/viewings/?next=messages')).text(),/data-next="messages"/);assert.doesNotMatch(await (await fetch(base+'/viewings/?next=//evil.test')).text(),/data-next/);
  const full=await (await fetch(base+'/api/visitor/messages?thread='+thread.id,{headers:{cookie:visitorCookie}})).json();assert.equal(full.entries.length,2);assert.equal(full.thread.status,'waiting_visitor');assert.equal(full.entries[1].actor_label,'Owner');

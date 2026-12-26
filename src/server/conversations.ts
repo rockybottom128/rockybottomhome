@@ -8,9 +8,11 @@ const gracePeriod=30*86400000;
 const eligible="EXISTS(SELECT 1 FROM bookings WHERE visitor_id=v.id AND status IN ('requested','approved') AND ends_at>?)";
 // Deliberately exclude creator identity and retry keys from both public response shapes.
 const threadColumns='id,visitor_id,booking_id,subject,status,revision,created_at,updated_at';
+/** Stands in for the one-time code in saved and previewed emails. The real code is added only as the email is sent. */
+export const linkPlaceholder='#one-time-code-added-when-sent';
 /** What a visitor is emailed when an owner writes. Replies to the email are not read, so it always says to answer on the website. */
 export function conversationEmail(origin:string,topic:string,message:string){
- return {subject:'New message about your Rocky Bottom viewing',text:`An owner of Rocky Bottom sent you a message.\n\nTopic: ${topic.replace(/\s+/g,' ')}\n\n${message}\n\n----------\n\nTo reply, please use the website: ${origin}/viewings/messages/\nThe link takes you to the site, where you sign in with this email address and a verification code we email you.\n\nPlease do not reply to this email. Replies are not monitored, so the owners will not see them.`};
+ return {subject:'New message about your Rocky Bottom viewing',text:`An owner of Rocky Bottom sent you a message.\n\nTopic: ${topic.replace(/\s+/g,' ')}\n\n${message}\n\n----------\n\nTo reply, please use the website: ${origin}/viewings/link/${linkPlaceholder}\nThis link signs you in without a code. It works once, for 24 hours. Please do not forward it, because it opens your messages and viewing requests.\n\nAfter that, sign in with this email address and a verification code we email you: ${origin}/viewings/messages/\n\nPlease do not reply to this email. Replies are not monitored, so the owners will not see them.`};
 }
 function actorGuard(actor:MessageActor){return actor.role==='owner'?ownerGuard:visitorGuard;}
 async function authorize(env:AppEnv,actor:MessageActor){

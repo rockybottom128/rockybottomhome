@@ -11,7 +11,7 @@ import {pathToFileURL} from 'node:url';
 import {dayKey,plusDays} from '../src/lib/viewings/calendar.ts';
 import {uniqueInstant} from '../src/lib/viewings/availability.ts';
 const dir=mkdtempSync(join(tmpdir(),'rb-owner-actions-')),routes={};
-let state,dashboard;
+let state,dashboard,auth;
 try{
  for(const file of globSync('src/{server,lib,pages/api/owner}/**/*.ts')){
   const source=readFileSync(file,'utf8').replace(/from '(\.[^']+)'/g,(_,path)=>`from '${path.replace(/\.ts$/,'')}.mjs'`),out=join(dir,file.replace(/\.ts$/,'.mjs'));
@@ -22,7 +22,7 @@ try{
  writeFileSync(join(dir,'src/server/runtime.mjs'),"import {state} from '../../state.mjs'; export const runtime=()=>state.env; export const waitUntil=()=>{};");
  writeFileSync(join(dir,'src/server/owner-auth.mjs'),"import {state} from '../../state.mjs'; export const getOwner=async()=>state.owner;");
  const load=path=>import(pathToFileURL(join(dir,path)).href);
- ({state}=await load('state.mjs'));dashboard=await load('src/server/owner-dashboard.mjs');
+ ({state}=await load('state.mjs'));dashboard=await load('src/server/owner-dashboard.mjs');auth=await load('src/server/visitor-auth.mjs');
  for(const name of ['bookings','punch-list','punch-reports','messages','email-recovery'])routes[name]=await load(`src/pages/api/owner/${name}.mjs`);
 }finally{rmSync(dir,{recursive:true,force:true});}
 const origin='http://127.0.0.1:4325',day=plusDays(dayKey(),1),uuid=()=>crypto.randomUUID();
@@ -122,13 +122,34 @@ test('an owner message is emailed once with the message, the sign-in link and wh
   assert.equal(sent.emailStatus,'sent');assert.equal(sent.localTest,true);assert.equal(sent.emailId,undefined);
   const mail=db.prepare('SELECT * FROM local_test_mail').get();
   assert.equal(mail.recipient,'visitor@example.com');
-  for(const part of [/Topic: Parking notes/,/Use the lower drive\./,/http:\/\/127\.0\.0\.1:4325\/viewings\/messages\//,/To reply, please use the website/,/sign in with this email address/,/Replies are not monitored/])assert.match(mail.body,part);
+  for(const part of [/Topic: Parking notes/,/Use the lower drive\./,/To reply, please use the website: http:\/\/127\.0\.0\.1:4325\/viewings\/link\/#[a-f0-9]{64}\n/,/works once, for 24 hours/,/http:\/\/127\.0\.0\.1:4325\/viewings\/messages\//,/sign in with this email address/,/Replies are not monitored/])assert.match(mail.body,part);
   assert.doesNotMatch(mail.body,/a@example\.com/,'The owner address stays private');
   assert.equal((await call('messages',input)).id,sent.id);assert.equal(count(db,'local_test_mail'),1,'A retried send is not emailed again');
   const reply=await call('messages',{action:'reply',thread_id:sent.id,revision:1,body:'Gate is open.',request_key:uuid()});
   assert.equal(reply.emailStatus,'sent');assert.equal(count(db,'local_test_mail'),2);
   const closed=await call('messages',{action:'resolved',thread_id:sent.id,revision:2,request_key:uuid()});
   assert.equal(closed.emailStatus,undefined);assert.equal(count(db,'local_test_mail'),2);
+ }finally{db.close();}
+});
+test('an email link signs its visitor in once, within 24 hours, and its code is stored nowhere',async()=>{
+ const {db}=setup();try{
+  booking(db);let revision=0,thread;
+  const {env}=state,write=async body=>{const r=await call('messages',{...(thread?{action:'reply',thread_id:thread,revision}:{action:'create',visitor_id:'v',subject:'Parking'}),body,request_key:uuid()});thread=r.id;revision++;return codes().at(-1);};
+  const codes=()=>db.prepare('SELECT body FROM local_test_mail ORDER BY rowid').all().map(m=>m.body.match(/link\/#([a-f0-9]{64})/)[1]);
+  const first=await write('Mind the #one-time-code-added-when-sent sign.');
+  assert.match(db.prepare('SELECT body FROM local_test_mail').get().body,/Mind the #one-time-code-added-when-sent sign\./,'The message itself is never altered');
+  for(const table of ['email_outbox','visitor_sign_in_links','conversation_entries'])assert.ok(!JSON.stringify(db.prepare('SELECT * FROM '+table).all()).includes(first),table);
+  const uses=await Promise.all([1,2].map(()=>auth.useSignInLink(env,first,'ip')));
+  assert.equal(uses.filter(Boolean).length,1,'Concurrent uses give one session');assert.equal(await auth.useSignInLink(env,first,'ip'),null);
+  const request=value=>new Request(origin,{headers:{cookie:'rb-visitor='+value}});
+  assert.equal((await auth.getVisitor(env,request(uses.find(Boolean)))).id,'v');assert.equal(await auth.getVisitor(env,request(first)),null,'A code is not itself a session');
+  const second=await write('Another.');assert.notEqual(second,first);
+  const left=db.prepare('SELECT expires_at-created_at n FROM visitor_sign_in_links').all().map(r=>r.n);assert.deepEqual(left,[86400000,86400000]);
+  db.exec('UPDATE visitor_sign_in_links SET expires_at=1 WHERE used_at IS NULL');assert.equal(await auth.useSignInLink(env,second,'ip'),null,'Expired');
+  const third=await write('One more.');
+  db.exec("DELETE FROM visitor_allowlist_entries");assert.equal(await auth.useSignInLink(env,third,'ip'),null,'Email rules still apply');
+  for(const bad of [undefined,'','x'.repeat(64),{}])assert.equal(await auth.useSignInLink(env,bad,'ip'),null);
+  assert.equal(count(db,'visitor_sessions'),1);
  }finally{db.close();}
 });
 test('an unsent message email survives booking changes, can be retried, and lapses once answered',async()=>{

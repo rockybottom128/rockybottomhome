@@ -3,7 +3,8 @@ import {limit} from './rate-limit';
 import {sendMail} from './mail';
 import {changeBooking} from './bookings';
 import {deliverBookingEmail,deliveredLocally,queueOwnerMessage} from './booking-mail';
-import {changeConversation,type MessageActor} from './conversations';
+import {changeConversation,linkPlaceholder,type MessageActor} from './conversations';
+import {createSignInLink} from './visitor-auth';
 import {reviewEmail} from './email-recovery';
 import {readPunchList,changePunchList,PunchError,PunchValidationError} from './punch-list';
 import {punchCapabilities,requirePunchSetup,punchSetupMessage} from './punch-schema';
@@ -13,10 +14,15 @@ import {prepareReport,deliverReport,reportHistory,reportDeliveryMode} from './pu
 // Keep these rules here, not in routes, so every caller shares one allowance.
 type Input=Record<string,unknown>;
 
+/** Every attempt gets its own code, and only the email itself ever holds it. The owner's words come first, so the last match is ours. */
+async function withSignInCode(env:AppEnv,to:string,text:string){
+ const at=text.lastIndexOf(linkPlaceholder);
+ return at<0?text:text.slice(0,at)+'#'+await createSignInLink(env,to)+text.slice(at+linkPlaceholder.length);
+}
 /** One delivery attempt. Website messages have their own allowance, so they never use up the one for approvals. */
 async function deliverSaved(env:AppEnv,emailId:string){
  let emailStatus='unknown',localTest=false;
- try{emailStatus=await deliverBookingEmail(env,emailId,(to,subject,text,key)=>sendMail(env,to,subject,text,key.startsWith('conversation:')?'message':'booking',key));}catch{/* Saved action remains authoritative; the dashboard shows recovery status. */}
+ try{emailStatus=await deliverBookingEmail(env,emailId,async(to,subject,text,key)=>key.startsWith('conversation:')?sendMail(env,to,subject,await withSignInCode(env,to,text),'message',key):sendMail(env,to,subject,text,'booking',key));}catch{/* Saved action remains authoritative; the dashboard shows recovery status. */}
  if(emailStatus==='sent')try{localTest=await deliveredLocally(env,emailId);}catch{/* Label only; the delivery status above stands. */}
  return {emailStatus,localTest};
 }
