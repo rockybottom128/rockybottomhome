@@ -10,7 +10,7 @@ Only `POST /api/visitor/send`, including resends, requires a fresh Turnstile pro
 
 A separate limit of 20 challenge attempts per IP per minute protects Siteverify calls. Existing email restrictions, send cooldown, sending budgets, OTP attempt limits, one-hour visitor sessions, booking approval and message access checks continue to apply. The secret key remains server-only. Missing/invalid setup or provider failure stops new verification email requests; it never permits an unverified request. Visitors see a retry/unavailable message. An already emailed code can still be verified, and an existing session can continue without Turnstile. Owner sign-in is unchanged.
 
-The widget uses compact sizing so it fits narrow cards. The browser discards a token after each attempted send, refreshes the check for another request, and handles expiry, timeout and loading failures. The report-only content policy permits `https://challenges.cloudflare.com` scripts and frames; enforced security headers retain their existing protections.
+The widget uses compact sizing so it fits narrow cards. The browser discards a token after each attempted send and handles expiry, timeout and loading failures. Once a code is sent the check is hidden, because entering the code does not need it. Resend code shows a fresh check and sends by itself when that check passes; Change email brings the original check back. The report-only content policy permits `https://challenges.cloudflare.com` scripts and frames; enforced security headers retain their existing protections.
 
 ## Owner-account setup before publishing
 

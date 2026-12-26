@@ -15,7 +15,7 @@ test('client consumes proof once, resets after attempts, clears expiry/errors, a
   const absent=visitorChallenge(null);assert.equal(loads,0);assert.throws(()=>absent.take());
   const client=visitorChallenge(root);assert.equal(loads,1);assert.equal(script.src,'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');assert.equal(options.action,'visitor_email');assert.equal(options.size,'compact');assert.equal(options.sitekey,'public-key');
   assert.throws(()=>client.take());options.callback('proof');assert.equal(client.take(),'proof');assert.throws(()=>client.take());
-  options.callback('second');client.reset();assert.equal(resets,1);assert.throws(()=>client.take());
+  options.callback('second');client.open();assert.equal(resets,1);assert.throws(()=>client.take());
   for(const event of ['expired-callback','timeout-callback','error-callback']){options.callback('proof');options[event]();assert.throws(()=>client.take());assert.equal(retry.hidden,false);}
   retry.callback();assert.equal(resets,2);
   const local=visitorChallenge({...root,dataset:{mode:'local-test'}});assert.equal(loads,1);assert.match(local.take(),/^local-test:/);assert.notEqual(local.take(),local.take());
