@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.8.1.0",
+  "version": "0.8.2.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "a054661df0fa94a88fe27bfc7edce87f40569cf9",
-    "version": "0.8.0.0",
+    "commit": "94e2ef848208af722d0ecfd4b7cc00363c30d39e",
+    "version": "0.8.1.0",
     "stage": "prelaunch"
   },
   "change": {
     "level": "update",
-    "reason": "Repair visitor verification code requests, which failed before reaching the Cloudflare security check"
+    "reason": "Hide the visitor security check once a verification code is sent and show a fresh one only for a resend"
   }
 }
