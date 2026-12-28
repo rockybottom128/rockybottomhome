@@ -9,7 +9,7 @@ function setup(){const f=fixture();f.db.exec(`INSERT INTO owner_accounts(id,emai
  INSERT INTO bookings(id,visitor_id,slot_id,starts_at,ends_at,mode,source,status,created_at) VALUES ('b','v','s',100,200,'owner_coordinated','public','requested',1);`);f.db.prepare('UPDATE bookings SET ends_at=?').run(Date.now()+86400000);return f;}
 const create=()=>({action:'create',visitor_id:'v',subject:'Viewing question',body:'Can our agent join us?',request_key:crypto.randomUUID()});
 const reply=(id,revision,body='Yes, that works.')=>({action:'reply',thread_id:id,revision,body,request_key:crypto.randomUUID()});
-test('new topics expire at 30 days for both actors while existing conversations and retries remain available',async()=>{
+test('new topics beside an open conversation expire at 30 days for both actors while existing conversations and retries remain available',async()=>{
  const {db,env}=setup(),now=Date.now(),cutoff=now-30*86400000;
  try{
   for(const status of ['requested','approved']){
@@ -33,7 +33,7 @@ test('new topics expire at 30 days for both actors while existing conversations 
 test('creation rechecks viewing eligibility inside its transaction',async()=>{
  const {db,env}=setup();try{
   const batch=env.DB.batch;env.DB.batch=async statements=>{db.exec("UPDATE bookings SET ends_at=200");return batch(statements);};
-  await assert.rejects(changeConversation(env,visitor,create()),ConversationConflict);
+  await assert.rejects(changeConversation(env,owner,create()),ConversationConflict);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM conversation_threads').get().n,0);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM conversation_entries').get().n,0);
  }finally{db.close();}
@@ -121,7 +121,6 @@ test('isolation, verification, eligibility, owner removal and booking ownership 
  assert.equal((await conversationInbox(env,stranger)).threads.length,0);
  await assert.rejects(conversationHistory(env,stranger,a.id),ConversationConflict);
  await assert.rejects(changeConversation(env,stranger,reply(a.id,1)),ConversationConflict);
- await assert.rejects(changeConversation(env,stranger,create()),ConversationConflict);
  await assert.rejects(changeConversation(env,{role:'visitor',id:'unverified'},create()),ConversationConflict);
  await assert.rejects(changeConversation(env,owner,{...create(),booking_id:'not-their-booking'}),ConversationConflict);
  db.exec("UPDATE owner_accounts SET status='removed' WHERE id='o2'");

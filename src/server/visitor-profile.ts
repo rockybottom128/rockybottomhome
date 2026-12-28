@@ -1,7 +1,7 @@
 import type { AppEnv } from './env';
 export type VisitorProfile={role:'buyer'|'agent';display_name:string;licensed_name:string;jurisdiction:string;license_number:string;brokerage:string;validation_status:'simulated_pass';revision:number;updated_at:number};
 export class ProfileConflict extends Error {}
-function text(value:unknown,label:string,max:number):string {
+export function text(value:unknown,label:string,max:number):string {
  if(typeof value!=='string'||!value.trim()||value.trim().length>max||/[\u0000-\u001f\u007f]/.test(value))throw Error(`Enter ${label} (1–${max} characters).`);
  return value.trim();
 }

@@ -10,4 +10,4 @@ const env=runtime();
 // Emails about owner messages link here, so return here once the visitor has signed in.
 if(!configured(env,Astro.request)||!await visitorDemoEnabled(env)||!await getVisitor(env,Astro.request))return Astro.redirect('/viewings/?next=messages',303);
 ---
-<ViewingLayout title="My messages"><section class="intro"><p class="eyebrow">YOUR VISIT · YOUR CONVERSATIONS</p><h1>Keep in touch.</h1><p>Start a conversation while you have a pending or approved request. Existing threads remain available after a visit is completed or canceled.</p></section><Messages /></ViewingLayout>
+<ViewingLayout title="My messages"><section class="intro"><p class="eyebrow">YOUR VISIT · YOUR CONVERSATIONS</p><h1>Keep in touch.</h1><p>Ask the owners a question, before or after you request a viewing. Your conversations stay here after a visit is completed or canceled.</p></section><Messages /></ViewingLayout>

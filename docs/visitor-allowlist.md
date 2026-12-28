@@ -26,7 +26,7 @@ Disposable SQLite/D1 tests cover exact matching, private import, no reseeding, e
 
 ## Global email filter and Block list (migration 0009)
 
-The visitor verification/booking enable switch is the outer gate: Off denies visitor access regardless of these rules. Within email policy, any Allow domain or exact email match wins over every Block entry and the Global email filter. Otherwise a Block domain or exact email match denies. Unmatched addresses are denied when Global email filter is On and permitted when Off. Permitted visitors must still verify their email; opening the filter never creates a verified session.
+The visitor verification/booking enable switch is the outer gate: Off denies visitor access regardless of these rules. Within email policy, any Allow domain or exact email match wins over every Block entry and the Global email filter. The exception is a person an owner blocked with Block and hide under Messages, who is refused whatever these rules say (see [Website conversations](conversations.md)). Otherwise a Block domain or exact email match denies. Unmatched addresses are denied when Global email filter is On and permitted when Off. Permitted visitors must still verify their email; opening the filter never creates a verified session.
 
 The dashboard slider saves immediately with a shared revision, displays the acknowledged saved state, and requires reload after a conflict or uncertain save. It shares owner authorization, audit and duplicate-click protection with list edits. To allow the public at launch, turn Global email filter Off; retain any desired Block entries and Allow exceptions. This does not perform an official launch or enable booking by itself.
 

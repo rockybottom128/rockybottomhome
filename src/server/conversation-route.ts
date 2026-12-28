@@ -5,6 +5,7 @@ import {getOwner} from './owner-auth';
 import {getVisitor} from './visitor-auth';
 import {visitorDemoEnabled} from './settings';
 import {conversationAction} from './owner-actions';
+import {blockedVisitors} from './visitor-blocks';
 import {RateLimitError} from './rate-limit';
 import {conversationInbox,conversationHistory,ConversationConflict} from './conversations';
 export function conversationRoute(role:'owner'|'visitor'):APIRoute{return async({request,url})=>{
@@ -18,7 +19,7 @@ export function conversationRoute(role:'owner'|'visitor'):APIRoute{return async(
   if(input)return json(await conversationAction(env,actor,input));
   const thread=url.searchParams.get('thread');
   if(thread&&thread.length>64)return json({error:'Invalid conversation.'},400);
-  return json(thread?await conversationHistory(env,actor,thread,url.searchParams.get('before')):await conversationInbox(env,actor,url.searchParams));
+  return json(thread?await conversationHistory(env,actor,thread,url.searchParams.get('before')):{...await conversationInbox(env,actor,url.searchParams),...(role==='owner'?{blocked:await blockedVisitors(env)}:{})});
  }catch(error){
   if(error instanceof RateLimitError)return json({error:'Too many message actions. Please wait a minute.'},429);
   if(error instanceof ConversationConflict)return json({error:error.message},409);

@@ -1,6 +1,6 @@
 type Thread={id:string;visitor_id:string;email_normalized:string;subject:string;status:string;revision:number;created_at:number;updated_at:number;preview:string;booking_id?:string|null};
 type Entry={id:string;actor_role:string;actor_label:string;kind:string;body:string;created_at:number;thread_revision:number};
-type Inbox={threads:Thread[];visitors:{id:string;email_normalized:string}[];attention?:number;next?:string|null;visitorsNext?:string|null};
+type Inbox={threads:Thread[];visitors:{id:string;email_normalized:string}[];attention?:number;next?:string|null;visitorsNext?:string|null;allowance?:{reply:boolean;start:boolean;noStart:string;note:string};blocked?:{id:string;email_normalized:string}[]};
 type MessageHistory={thread:Thread;entries:Entry[];before?:string|null};
 const labels:Record<string,string>={needs_owner:'Needs owner reply',waiting_visitor:'Waiting for visitor',resolved:'Resolved / No reply needed',external:'Continued outside website'};
 const date=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'});
@@ -36,7 +36,32 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
   const count=inbox.attention??inbox.threads.filter(t=>t.status==='needs_owner').length;
   document.querySelectorAll('[data-message-count]').forEach(e=>e.textContent=String(count));
   q<HTMLButtonElement>('[data-new]').disabled=!inbox.visitors.length;
-  renderList();pageControls();
+  renderList();pageControls();limits();renderBlocked();
+ }
+ /** Visitors only: what the server will still accept, so nobody writes a message it must refuse. */
+ function limits(){
+  const a=inbox.allowance,note=q('[data-allowance]');
+  note.textContent=a?.note??'';note.hidden=!a?.note;
+  q('[data-no-start]').textContent=a?.noStart&&a.noStart!==a.note?a.noStart:'';q('[data-no-start]').hidden=!q('[data-no-start]').textContent;
+  if(a&&!mutating)q<HTMLButtonElement>('[data-send]').disabled=!(isNew?a.start:a.reply);
+ }
+ function renderBlocked(){
+  const box=q('[data-blocked]'),people=inbox.blocked??[];box.hidden=!owner||!people.length;
+  q('[data-blocked-count]').textContent=String(people.length);
+  q('[data-blocked-list]').replaceChildren(...people.map(person=>{
+   const li=el('li',person.email_normalized+' '),b=el('button','Unblock','text-button');b.type='button';b.onclick=()=>void setBlocked(person.id,person.email_normalized,false);append(li,b);return li;
+  }));
+ }
+ async function setBlocked(id:string,email:string,blocked:boolean){
+  if(mutating||blocked&&!confirm(`Block ${email} and hide their conversations?\n\nThey can no longer sign in, write or request a viewing. Nothing is deleted, and you can unblock them here. Viewings they already requested stay on the calendar until you cancel them.`))return;
+  remember();mutating=true;root.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=true);status('Saving…');
+  let saved=false;
+  try{
+   await request('',{action:blocked?'block':'unblock',visitor_id:id});saved=true;
+   if(blocked){++loading;selected=null;visitorId='';compose.hidden=true;q('[data-close-thread]').hidden=true;history.replaceChildren(el('p','Choose a visitor to read their conversations, or start a new one.','message-empty'));threadList.replaceChildren();root.classList.remove('has-selection');}
+   await loadInbox();status(blocked?`${email} is blocked and their conversations are hidden.`:`${email} is unblocked and their conversations are back.`);notice.classList.add('success');
+  }catch(e){status(saved?'Saved, but messages could not refresh. Use Refresh messages.':(e as Error).message,true);}
+  finally{mutating=false;root.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=false);q<HTMLButtonElement>('[data-new]').disabled=!inbox.visitors.length;updateCloseControls();pageControls();}
  }
  function recipients(){
   const previous=recipient.value;recipient.replaceChildren(...inbox.visitors.map(v=>{const o=el('option',v.email_normalized);o.value=v.id;return o;}));
@@ -79,7 +104,7 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
    append(b,el('small',latest.subject),el('small',latest.preview.slice(0,85)),el('small',date.format(latest.updated_at)+' ET'));
    b.onclick=()=>{if(mutating)return;remember();visitorId=id;void selectThread(threads[0].id);};append(list,b);
   }
-  if(!groups.size)append(list,el('p',inbox.threads.length?'No conversations match this filter.':inbox.visitors.length?'No conversations yet. Start a new topic above.':'No eligible viewing for a new conversation. Existing conversations remain available.','hint'));
+  if(!groups.size)append(list,el('p',inbox.threads.length?'No conversations match this filter.':inbox.visitors.length?'No conversations yet. Start a new topic above.':owner?'No eligible viewing for a new conversation. Existing conversations remain available.':'No conversations yet.','hint'));
  }
  function renderThreads(){
   threadList.replaceChildren();if(!visitorId)return;
@@ -95,7 +120,7 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
   compose.hidden=false;q('[data-new-fields]').hidden=!newConversation;recipient.disabled=!newConversation;subject.disabled=!newConversation;
   q('[data-reply-help]').hidden=newConversation||!owner;
   q('[data-reply-help]').textContent=closed()?'Sending a reply reopens this thread and changes it to Waiting for visitor.':'Send reply saves your message and changes this thread to Waiting for visitor. No other button is needed.';
-  q('[data-composer-label]').textContent=newConversation?'Message':'Your reply';q('[data-send]').textContent=newConversation?'Start conversation':'Send reply';
+  q('[data-composer-label]').textContent=newConversation?'Message':'Your reply';q('[data-send]').textContent=newConversation?'Start conversation':'Send reply';limits();
  }
  async function selectThread(id:string,preserveDraft=true){
   const token=++loading;compose.hidden=true;status('Loading conversation…');
@@ -132,7 +157,8 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
    append(closePanel,el('h3',closed()?'Thread closed':'Close without sending a reply'),el('p',closed()?'This thread is already closed. A new message will reopen it.':'Use these only when no message needs to be sent. They do not send your draft. Send or clear any draft first.','hint'));
    const actions=el('div','','message-actions');for(const [action,label]of [['resolved','No reply needed — close thread'],['external','Continued outside website']]){
    const b=el('button',label,'button secondary');b.type='button';b.dataset.closeAction=action;b.disabled=closed();b.onclick=()=>void send(action);append(actions,b);
-  }append(closePanel,actions);}
+  }append(closePanel,actions);
+   if(!demo){const person=selected!,b=el('button','Block and hide this visitor','text-button block-visitor');b.type='button';b.onclick=()=>void setBlocked(person.visitor_id,person.email_normalized,true);append(closePanel,b);}}
  }
  function newConversation(){
   if(mutating)return;q('[data-close-thread]').hidden=true;remember();++loading;selected=null;isNew=true;visitorId='';history.replaceChildren(el('h3','Start a new conversation'));threadList.replaceChildren();threadList.hidden=false;root.classList.add('has-selection');showComposer(true);restore();renderList();status('');subject.focus();
@@ -155,7 +181,7 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
    if(action==='create'||action==='reply'){drafts.delete(beforeKey);body.value='';}
    compose.hidden=true;await loadInbox();await selectThread(result.id);savedThreadToRefresh='';status(demo?'Saved in this sample tab only.':savedNotice(result));if(!result.emailStatus||result.emailStatus==='sent')notice.classList.add('success');notice.scrollIntoView({block:'nearest'});
   }catch(e){status(saved?'Saved on the website, but history could not refresh. Use Refresh messages.':(e as Error).message,true);}
-  finally{mutating=false;root.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=false);body.readOnly=false;subject.readOnly=false;recipient.disabled=!isNew;q<HTMLButtonElement>('[data-new]').disabled=!inbox.visitors.length;updateCloseControls();pageControls();}
+  finally{mutating=false;root.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=false);body.readOnly=false;subject.readOnly=false;recipient.disabled=!isNew;q<HTMLButtonElement>('[data-new]').disabled=!inbox.visitors.length;updateCloseControls();pageControls();limits();}
  }
  function sampleSend(input:Record<string,unknown>){
   const now=Date.now(),id=input.action==='create'?crypto.randomUUID():String(input.thread_id);let t=samples.threads.find(t=>t.id===id);

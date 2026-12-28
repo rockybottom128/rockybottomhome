@@ -16,7 +16,7 @@ export async function recoveryList(env:AppEnv,actor:string,now=Date.now()){
  await active(env,actor);
  const rows=(await env.DB.prepare(`SELECT * FROM (
   SELECT 'booking' kind,e.id,v.email_normalized recipient,e.kind subject,e.status,e.attempted_at,e.created_at,e.recovery_outcome,e.recovery_revision
-  FROM email_outbox e JOIN bookings b ON b.id=e.booking_id JOIN visitors v ON v.id=b.visitor_id
+  FROM email_outbox e LEFT JOIN bookings b ON b.id=e.booking_id JOIN visitors v ON v.id=COALESCE(e.visitor_id,b.visitor_id)
   WHERE e.created_at IS NOT NULL AND e.payload_json IS NOT NULL AND e.status IN ('sending','uncertain')
   UNION ALL
   SELECT 'report' kind,d.id,d.recipient,'Punch-list report' subject,d.status,d.attempted_at,r.created_at,d.recovery_outcome,d.recovery_revision
