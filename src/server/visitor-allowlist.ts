@@ -33,8 +33,9 @@ export async function readAllowlist(env:AppEnv){
 export async function allowedVisitorEmail(env:AppEnv,email:string){
  const normalized=normalizeEmail(email);
  await ensureAllowlist(env);
- // One statement evaluates both lists and the default from a consistent snapshot.
+ // One statement evaluates a block on this person, both lists and the default from a consistent snapshot.
  const row=await env.DB.prepare(`SELECT CASE
+ WHEN EXISTS(SELECT 1 FROM visitors WHERE email_normalized=?1 AND blocked_at IS NOT NULL) THEN 0
  WHEN EXISTS(SELECT 1 FROM visitor_allowlist_entries WHERE (kind='email' AND value=?1) OR (kind='domain' AND value=?2)) THEN 1
  WHEN EXISTS(SELECT 1 FROM visitor_blocklist_entries WHERE (kind='email' AND value=?1) OR (kind='domain' AND value=?2)) THEN 0
  ELSE 1-global_filter END AS allowed FROM visitor_allowlist_state WHERE id=1`).bind(normalized,normalized.slice(normalized.lastIndexOf('@')+1)).first<{allowed:number}>();

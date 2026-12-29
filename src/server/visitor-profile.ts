@@ -1,7 +1,7 @@
 import type { AppEnv } from './env';
 export type VisitorProfile={role:'buyer'|'agent';display_name:string;licensed_name:string;jurisdiction:string;license_number:string;brokerage:string;validation_status:'simulated_pass';revision:number;updated_at:number};
 export class ProfileConflict extends Error {}
-function text(value:unknown,label:string,max:number):string {
+export function text(value:unknown,label:string,max:number):string {
  if(typeof value!=='string'||!value.trim()||value.trim().length>max||/[\u0000-\u001f\u007f]/.test(value))throw Error(`Enter ${label} (1–${max} characters).`);
  return value.trim();
 }
@@ -21,7 +21,7 @@ export async function saveProfile(env:AppEnv,visitorId:string,input:Record<strin
  // both records consistent; no browser-selected visitor ID or validation status.
  const result=await env.DB.batch([
   env.DB.prepare(`INSERT INTO audit_events(id,actor_id,action,subject_id,created_at)
-   SELECT ?,?,'visitor_profile_saved',?,? WHERE EXISTS(SELECT 1 FROM visitors WHERE id=? AND email_verified_at IS NOT NULL)
+   SELECT ?,?,'visitor_profile_saved',?,? WHERE EXISTS(SELECT 1 FROM visitors WHERE id=? AND email_verified_at IS NOT NULL AND blocked_at IS NULL)
    AND COALESCE((SELECT revision FROM visitor_intake_profiles WHERE visitor_id=?),0)=?`).bind(event,visitorId,visitorId,now,visitorId,visitorId,revision),
   env.DB.prepare(`INSERT INTO visitor_intake_profiles(visitor_id,role,display_name,licensed_name,jurisdiction,license_number,brokerage,validation_status,revision,updated_at)
    SELECT ?,?,?,?,?,?,?,'simulated_pass',?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)

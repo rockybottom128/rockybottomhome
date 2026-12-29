@@ -4,6 +4,7 @@ import {sendMail} from './mail';
 import {changeBooking} from './bookings';
 import {deliverBookingEmail,deliveredLocally,queueOwnerMessage} from './booking-mail';
 import {changeConversation,linkPlaceholder,type MessageActor} from './conversations';
+import {setVisitorBlocked} from './visitor-blocks';
 import {createSignInLink} from './visitor-auth';
 import {reviewEmail} from './email-recovery';
 import {readPunchList,changePunchList,PunchError,PunchValidationError} from './punch-list';
@@ -41,6 +42,7 @@ export async function ownerBookingAction(env:AppEnv,ownerId:string,input:Input){
 /** Shared by the owner and visitor message routes; each actor has a separate allowance. An owner's message is also emailed to the visitor. */
 export async function conversationAction(env:AppEnv,actor:MessageActor,input:Input){
  await limit(env,`conversation:${actor.role}:${actor.id}`,30,60000);
+ if(actor.role==='owner'&&(input.action==='block'||input.action==='unblock'))return setVisitorBlocked(env,actor.id,input.visitor_id,input.action==='block');
  const {emailId,...saved}=await changeConversation(env,actor,input);
  return emailId?{...saved,...await deliverSaved(env,emailId)}:saved;
 }

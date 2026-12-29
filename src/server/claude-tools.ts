@@ -11,6 +11,7 @@ import {ownerPunchList,ownerReportHistory} from './owner-actions.ts';
 import {currentOwners,nextShowingDay,outstandingBookingEmails,recentVisitors} from './owner-dashboard.ts';
 import {recoveryHistory,recoveryList} from './email-recovery.ts';
 import {readAllowlist} from './visitor-allowlist.ts';
+import {blockedVisitors} from './visitor-blocks.ts';
 import {readActivity} from './activity.ts';
 import {visitorDemoEnabled} from './settings.ts';
 import {validDay,wallTime} from '../lib/viewings/availability.ts';
@@ -35,7 +36,7 @@ const readTools:Tool[]=[
    const calendar=await ownerCalendar(env,params);
    if(day===undefined)return {month:calendar.month,today:calendar.today,days:Object.entries(calendar.markers).filter(([date])=>date.startsWith(calendar.month+'-')).sort(([a],[b])=>a<b?-1:1).map(([date,counts])=>({day:date,...counts}))};
    const emails=await bookingEmails(env,calendar.bookings.map(b=>b.id));
-   return {day:calendar.day,showings:calendar.bookings.map(b=>({request_id:b.id,revision:b.revision,status:b.status,starts:eastern(b.starts_at),ends:eastern(b.ends_at),visitor:visitor(b.email_normalized,b.profile_snapshot),identity_check:b.validation_status==='simulated_pass'?'simulated':'not verified',cancellation_reason:b.cancellation_reason||null,
+   return {day:calendar.day,showings:calendar.bookings.map(b=>({request_id:b.id,revision:b.revision,status:b.status,starts:eastern(b.starts_at),ends:eastern(b.ends_at),visitor:visitor(b.email_normalized,b.profile_snapshot),...(b.client_name?{agents_client:b.client_name}:{}),identity_check:b.validation_status==='simulated_pass'?'simulated':'not verified',cancellation_reason:b.cancellation_reason||null,
     emails:emails.filter(e=>e.booking_id===b.id).map(e=>({email_id:e.id,kind:e.kind,status:describeEmail(e.status),created:eastern(e.created_at),sent:eastern(e.sent_at)}))})),...(calendar.bookings.length===100?{note:'Only the first 100 records for this day are shown.'}:{})};
   }},
  {name:'get_availability',title:'Availability',description:'Read the shared calendar of available periods and blocks. Give day to also get the one-hour slots visitors can still request that day. Blocks always win over available periods.',
@@ -46,7 +47,7 @@ const readTools:Tool[]=[
    return {revision:state.revision,time_zone:'Eastern Time',periods:state.periods.map(p=>({period_id:p.id,kind:p.kind,applies_to:p.local_day??(p.weekday===-1?'Every day':'Every '+weekdays[p.weekday!]),start:wallTime(p.start_minute),end:wallTime(p.end_minute)})),
     ...(day===undefined?{}:{day,open_slots:unreservedSlots(state,String(day),String(day)).map(slot=>slot.start)})};
   }},
- {name:'list_conversations',title:'Conversations',description:'Read the website message inbox: each conversation with its visitor, subject, status and the start of the latest message, plus the visitors a new conversation could be started with. Use get_conversation for the full text.',
+ {name:'list_conversations',title:'Conversations',description:'Read the website message inbox, without conversations of blocked visitors: each conversation with its visitor, subject, status and the start of the latest message, plus the visitors a new conversation could be started with. Use get_conversation for the full text.',
   fields:{needs_reply_only:flag('true to list only conversations waiting for an owner’s reply.'),page:text('next_page from an earlier answer.'),visitors_page:text('next_visitors_page from an earlier answer.')},
   run:async({env,owner},{needs_reply_only,page,visitors_page})=>{
    const params=new URLSearchParams();
@@ -79,10 +80,10 @@ const readTools:Tool[]=[
   }},
  {name:'list_punch_reports',title:'Punch-list reports',description:'Read which punch-list reports were emailed, to whom, and the delivery status of each.',fields:{},
   run:async({env,owner})=>({reports:(await ownerReportHistory(env,owner.ownerId)).history.map(r=>({report_id:r.id,recipient:r.recipient,status:describeEmail(r.status),review_outcome:r.recovery_outcome,created:eastern(r.created_at)}))})},
- {name:'get_visitor_access',title:'Visitor email rules',description:'Read who may verify an email address and request a showing: the allow and block rules, the global filter, whether visitor booking is on, and the latest 50 visitor verifications. Allow rules win over block rules. With the filter on, addresses with no rule are refused.',fields:{},
+ {name:'get_visitor_access',title:'Visitor email rules',description:'Read who may verify an email address and request a showing: the allow and block rules, the global filter, whether visitor booking is on, and the latest 50 visitor verifications. Allow rules win over block rules. With the filter on, addresses with no rule are refused. blocked_visitors are people an owner blocked under Messages: they are refused whatever the rules say, and only the website can unblock them.',fields:{},
   run:async({env})=>{
-   const [rules,visitors,booking]=await Promise.all([readAllowlist(env),recentVisitors(env),visitorDemoEnabled(env)]);
-   return {visitor_booking:booking?'on':'off',revision:rules.revision,global_filter:rules.globalFilter?'on':'off',rules:rules.entries.map(e=>({rule_id:e.id,policy:e.policy,kind:e.kind,value:e.value})),recent_visitors:visitors.map(v=>({email:v.email_normalized,verified:eastern(v.email_verified_at)}))};
+   const [rules,visitors,booking,blocked]=await Promise.all([readAllowlist(env),recentVisitors(env),visitorDemoEnabled(env),blockedVisitors(env)]);
+   return {visitor_booking:booking?'on':'off',revision:rules.revision,global_filter:rules.globalFilter?'on':'off',rules:rules.entries.map(e=>({rule_id:e.id,policy:e.policy,kind:e.kind,value:e.value})),blocked_visitors:blocked.map(v=>v.email_normalized),recent_visitors:visitors.map(v=>({email:v.email_normalized,verified:eastern(v.email_verified_at)}))};
   }},
  {name:'list_owners',title:'Owner accounts',description:'Read the owner accounts and whether each is active or invited. Inviting and removing owners is done only in the dashboard.',fields:{},
   run:async({env,owner})=>({owners:(await currentOwners(env)).map(o=>({email:o.email_normalized,status:o.status,you:o.id===owner.ownerId}))})},

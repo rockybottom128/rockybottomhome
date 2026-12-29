@@ -33,15 +33,17 @@ type Sender=(to:string,subject:string,text:string,key:string)=>Promise<string>;
 /** Emails about website messages, which do not depend on the state of a booking. */
 export const conversationMail="email_outbox.deduplication_key LIKE 'conversation:%'";
 /** The visitor has not answered since, and the thread is still open. */
-const awaitingVisitor=`EXISTS(SELECT 1 FROM conversation_entries n JOIN conversation_threads t ON t.id=n.thread_id WHERE n.id=substr(email_outbox.deduplication_key,14) AND t.status='waiting_visitor')`;
+export const awaitingVisitor=`EXISTS(SELECT 1 FROM conversation_entries n JOIN conversation_threads t ON t.id=n.thread_id WHERE n.id=substr(email_outbox.deduplication_key,14) AND t.status='waiting_visitor')`;
 /** The email still matches its conversation, or its booking when the visit has not passed. Binds the current time twice. */
 const stillCurrent=`payload_json IS NOT NULL AND created_at IS NOT NULL
   AND CASE WHEN ${conversationMail} THEN ${awaitingVisitor} ELSE EXISTS(SELECT 1 FROM bookings b WHERE b.id=email_outbox.booking_id AND b.revision=email_outbox.booking_revision
    AND ((email_outbox.kind='confirmation' AND (b.status='canceled' OR (b.status='approved' AND b.starts_at>?)))
     OR (email_outbox.kind='followup' AND b.status IN ('requested','approved') AND b.starts_at>?))) END`;
+/** The person a website message is for, or else the visitor of the booking. */
+export const mailVisitor='COALESCE(email_outbox.visitor_id,(SELECT visitor_id FROM bookings WHERE id=email_outbox.booking_id))';
 /** What a retry would send, to whom, and whether it can still be sent. */
 export async function readBookingEmail(env:AppEnv,id:string,now=Date.now()){
- return env.DB.prepare(`SELECT status,kind,booking_id,booking_revision,payload_json,(${stillCurrent}) AS is_current,(SELECT v.email_normalized FROM bookings b JOIN visitors v ON v.id=b.visitor_id WHERE b.id=email_outbox.booking_id AND v.email_verified_at IS NOT NULL) AS recipient FROM email_outbox WHERE id=?`).bind(now,now,id).first<{status:string;kind:string;booking_id:string;booking_revision:number;payload_json:string|null;is_current:number;recipient:string|null}>();
+ return env.DB.prepare(`SELECT status,kind,booking_id,booking_revision,payload_json,(${stillCurrent}) AS is_current,(SELECT v.email_normalized FROM visitors v WHERE v.id=${mailVisitor} AND v.email_verified_at IS NOT NULL) AS recipient FROM email_outbox WHERE id=?`).bind(now,now,id).first<{status:string;kind:string;booking_id:string|null;booking_revision:number|null;payload_json:string|null;is_current:number;recipient:string|null}>();
 }
 /** Claim before sending. Never retry an attempted send whose acceptance is unknown. */
 export async function deliverBookingEmail(env:AppEnv,id:string,send:Sender){
@@ -50,7 +52,7 @@ export async function deliverBookingEmail(env:AppEnv,id:string,send:Sender){
  if(!claimed)return (await env.DB.prepare('SELECT status FROM email_outbox WHERE id=?').bind(id).first<{status:string}>())?.status??'unavailable';
  let receipt:string;
  try{
-  const visitor=await env.DB.prepare('SELECT v.email_normalized FROM visitors v JOIN bookings b ON b.visitor_id=v.id WHERE b.id=? AND v.email_verified_at IS NOT NULL').bind(claimed.booking_id).first<{email_normalized:string}>();
+  const visitor=await env.DB.prepare(`SELECT v.email_normalized FROM email_outbox JOIN visitors v ON v.id=${mailVisitor} WHERE email_outbox.id=? AND v.email_verified_at IS NOT NULL`).bind(id).first<{email_normalized:string}>();
   if(!visitor)throw Error('Verified recipient unavailable');
   const payload=JSON.parse(claimed.payload_json) as {subject:string;text:string};
   receipt=await send(visitor.email_normalized,payload.subject,payload.text,claimed.deduplication_key);

@@ -15,6 +15,18 @@ Owner-requested update within the 0.4 release family. Branch `rockyadmin/visitor
 - Each owner message is emailed to the visitor; see “Emails to visitors” below. Visitor messages do not email the owners. The old direct-email compose control is replaced with a link to website messages; the legacy booking-mail API remains for compatibility.
 - Future owner notifications should link back to `/owner/dashboard/#messages`. External email replies are not imported.
 
+## Questions before booking, and limits (0.9.0.0)
+
+This section replaces the older rule that a visitor needs a viewing to start a topic. Owners still can only start one with a visitor who has a viewing. The numbers are in `src/lib/viewings/limits.ts`. A day means the last 24 hours.
+
+- **Without a current viewing** (none requested or approved, or it ended 30 or more days ago) a verified visitor can have one open conversation and send 3 messages, then waits for an owner. An owner's message, or marking a thread as continued outside the website, allows 3 more. Closing a thread as resolved does not. The count covers all the visitor's threads.
+- **With a current viewing** a visitor can start several topics. Everyone is limited to 20 messages a day. Owners are not limited by these rules.
+- **Across the site**, visitors without a current viewing can start 25 conversations a day. Conversations of blocked visitors do not count.
+- The limits are checked in the same transaction as the write, so sends that race cannot pass them. The visitor's inbox says how many messages are left.
+- **Block and hide**, under a conversation, sets `visitors.blocked_at`. It ends the person's access even when an Allow rule matches their address, takes their conversations out of the inbox and counts, and cancels unsent message emails to them. Nothing is deleted, viewing requests stay on the calendar, and Unblock under Blocked visitors reverses it. Every write a visitor can make (messages, requests, cancellations, profile) checks for a block inside its own transaction, so one that was already under way is refused too. Claude can see who is blocked but cannot block or unblock.
+- A reply to someone without a booking is emailed as usual. Its outbox row has a `visitor_id` and no booking. If it is not sent, it can be sent from Email delivery issues.
+- These limits are per email address. They do not stop someone who has many addresses, and they do not protect the daily allowance of verification codes.
+
 ## Schema and deployment
 
 `0010_conversations.sql` adds `conversation_threads`, `conversation_entries` and indexes. No existing table, account, request or email record is modified, imported or deleted. Entries and thread changes commit in one D1 batch; write-time eligibility/permissions, revision conditions and unique constraints protect races and retries. Optional booking links are validated to belong to the thread visitor; the initial general inbox composer is visitor-based.
@@ -49,6 +61,6 @@ The main link is `/viewings/link/#<code>`. Its button signs the visitor in witho
 
 The second link, `/viewings/messages/`, is for later: a signed-out visitor goes to `/viewings/?next=messages` and lands on their messages after entering a code. Only the value `messages` is recognized; it is never used as an address.
 
-- The email is saved in `email_outbox` in the same transaction as the message, with the deduplication key `conversation:<entry id>`, so one saved message has at most one email. The outbox requires a booking, so the email is filed under the conversation's booking or else the visitor's current or latest one, and appears in that booking's email history.
+- The email is saved in `email_outbox` in the same transaction as the message, with the deduplication key `conversation:<entry id>`, so one saved message has at most one email. The email is filed under the conversation's booking or else the visitor's current or latest one, and appears in that booking's email history. Without any booking it has only a `visitor_id`.
 - Delivery is attempted once, right after saving. A failure never undoes the message. Unsent and uncertain emails appear under Email delivery issues with the same retry and review rules as booking emails. Approving or canceling a booking does not affect them. An unsent one is dropped once the visitor replies or the thread is closed.
 - Visitor email rules apply. These emails have their own allowance of 15 a day and 10 an hour per recipient, so messages cannot use up the approval and cancellation allowance. The total stays at 100 a day; verification codes went from 60 to 45.

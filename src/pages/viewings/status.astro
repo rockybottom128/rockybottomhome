@@ -2,7 +2,7 @@
 export const prerender=false;
 import ViewingLayout from '../../layouts/ViewingLayout.astro';
 import BookingRequests from '../../components/BookingRequests.astro';
-import {visitorBookings} from '../../server/bookings';
+import {requestRefusal,visitorBookings} from '../../server/bookings';
 import VisitorEmail from '../../components/VisitorEmail.astro';
 import { runtime } from '../../server/runtime';
 import { configured } from '../../server/env';
@@ -12,5 +12,7 @@ const env=runtime(),enabled=configured(env,Astro.request) && await visitorDemoEn
 const visitor=enabled?await getVisitor(env,Astro.request):null;
 if(!visitor)return Astro.redirect('/viewings/',303);
 const bookings=await visitorBookings(env,visitor.id);
+const refusal=await requestRefusal(env,visitor.id);
+const another=bookings.some(b=>['requested','approved'].includes(b.status)&&b.ends_at>Date.now());
 ---
-<ViewingLayout title="My viewing requests"><section class="intro compact-intro"><p class="eyebrow">YOUR VISIT · SAVED REQUESTS</p><h1>My viewing <em>requests.</em></h1><p class="hint">Signed in as {visitor.email_normalized}</p></section><section class="card"><h2>Requests</h2><p>These are real saved requests. A pending request holds its time, but the visit requires owner approval. Refresh to see status changes.</p><BookingRequests bookings={bookings} /><div class="actions">{!bookings.some(b=>['requested','approved'].includes(b.status)&&b.ends_at>Date.now())&&<a class="button" href={`/viewings/demo/?source=${Astro.url.searchParams.get('source')==='mls'?'mls':'public'}`}>Request a viewing →</a>}<a class="button secondary" href="/viewings/messages/">Open my messages →</a></div></section><VisitorEmail challenge={null} enabled={enabled} email={visitor.email_normalized} source={Astro.url.searchParams.get('source')==='mls'?'mls':'public'} compact /></ViewingLayout>
+<ViewingLayout title="My viewing requests"><section class="intro compact-intro"><p class="eyebrow">YOUR VISIT · SAVED REQUESTS</p><h1>My viewing <em>requests.</em></h1><p class="hint">Signed in as {visitor.email_normalized}</p></section><section class="card"><h2>Requests</h2><p>These are real saved requests. A pending request holds its time, but the visit requires owner approval. Refresh to see status changes.</p><BookingRequests bookings={bookings} /><div class="actions">{!refusal&&<a class="button" href={`/viewings/demo/?source=${Astro.url.searchParams.get('source')==='mls'?'mls':'public'}`}>{another?'Request another viewing →':'Request a viewing →'}</a>}<a class="button secondary" href="/viewings/messages/">Open my messages →</a></div>{refusal&&<p class="hint">{refusal}</p>}</section><VisitorEmail challenge={null} enabled={enabled} email={visitor.email_normalized} source={Astro.url.searchParams.get('source')==='mls'?'mls':'public'} compact /></ViewingLayout>

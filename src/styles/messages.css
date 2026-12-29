@@ -2,3 +2,4 @@
 @media(max-width:700px){.messages{padding:18px;scroll-margin-top:180px}.messages-heading{align-items:start;flex-direction:column}.message-workspace{display:block}.message-sidebar{border:0;padding:0}.message-detail{padding:12px 0 0}.messages.has-selection .message-sidebar{display:none}.messages:not(.has-selection) .message-detail{display:none}.message-back{display:block}.message-bubble{margin-right:12px;padding:12px}.message-bubble.owner{margin-left:12px}.message-history{max-height:none}.message-heading-email{font-size:14px}}
 
 [data-close-thread]{border-top:1px solid #d3d9ce;margin-top:28px;padding-top:12px}
+.block-visitor{display:block;margin-top:16px;color:#8b3025}.blocked-visitors{padding-left:18px;overflow-wrap:anywhere}

@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.8.4.0",
+  "version": "0.9.0.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "e11830e416e0dc0e09cfcbc48b6307087353a2ae",
-    "version": "0.8.3.0",
+    "commit": "a9502fb55391cf7953c5cba2a598fe11bc245967",
+    "version": "0.8.4.0",
     "stage": "prelaunch"
   },
   "change": {
-    "level": "update",
-    "reason": "Sign visitors in from message emails with a one-time 24-hour link"
+    "level": "feature",
+    "reason": "Let visitors ask questions before booking, with message and request limits, block and hide, and several viewings for agents"
   }
 }

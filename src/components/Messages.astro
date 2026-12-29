@@ -1,5 +1,6 @@
 ---
 import '../styles/messages.css';
+import {visitorLimits} from '../lib/viewings/limits';
 interface Props {owner?:boolean;demo?:boolean}
 const {owner=false,demo=false}=Astro.props;
 ---
@@ -7,21 +8,23 @@ const {owner=false,demo=false}=Astro.props;
  <div class="messages-heading"><div><p class="eyebrow">{demo?'LOCAL SAMPLE · FICTIONAL CONVERSATIONS':'CONVERSATIONS · SAVED ON THIS WEBSITE'}</p><h2>{owner?'Messages':'My messages'}</h2></div><button type="button" class="button secondary" data-refresh>Refresh messages</button></div>
  <p class="hint">{owner?'All owners share this inbox. Reading a thread does not clear its needs-reply status.':'Ask a question or reply to an owner here. Each topic has its own conversation.'} {owner?'Each message you send is also emailed to the visitor, with a link to sign in and reply here. You are not emailed when a visitor writes.':'Messages from an owner are also emailed to you. Please reply here, because replies to those emails are not monitored.'}</p>
  {demo&&<p class="inset">Local layout preview. Changes here are fictional, stay in this tab, and reset on reload. <button type="button" class="text-button" data-switch-role>Switch to visitor view</button></p>}
- <details class="how-it-works"><summary>How messages work</summary><p class="hint">New conversations are available for requested or approved viewings until 30 days after the viewing ends. Existing conversations remain available for replies.</p>{owner&&<p class="hint">Sending a reply changes a thread to Waiting for visitor. The close buttons under a thread are only for when no reply is needed.</p>}</details>
+ <details class="how-it-works"><summary>How messages work</summary>{owner?<p class="hint">You can start a conversation with a visitor who has a requested or approved viewing, until 30 days after it ends. A visitor without one can ask first: one conversation, and up to {visitorLimits.messagesBeforeReply} messages until an owner replies. Each visitor can send {visitorLimits.messagesPerDay} messages a day.</p>:<p class="hint">You can ask a question before you request a viewing: one conversation, and up to {visitorLimits.messagesBeforeReply} messages until an owner replies. With a requested or approved viewing you can start more, up to {visitorLimits.messagesPerDay} messages a day.</p>}{owner&&<p class="hint">Blocking a visitor hides their conversations and stops them from signing in, even if an email rule allows their address. Nothing is deleted.</p>}{owner&&<p class="hint">Sending a reply changes a thread to Waiting for visitor. The close buttons under a thread are only for when no reply is needed.</p>}</details>
  <p class="message-notice" role="status" aria-live="polite" data-message-notice>Loading messages…</p>
  <div class="message-workspace">
   <aside class="message-sidebar" data-sidebar aria-label={owner?'Visitors and conversations':'Your conversations'}>
    <button class="button" type="button" data-new>New conversation</button>
+   <p class="hint" data-no-start hidden></p>
    <label>Find in loaded conversations<input type="search" data-search placeholder={owner?'Email or subject':'Subject'} /></label>
    <label class="check" data-attention-filter><input type="checkbox" data-needs /> Needs owner reply only</label>
    <p class="hint" data-page-notice></p>
    <div data-visitors class="message-visitors"></div>
    <button type="button" class="text-button" data-more-threads hidden>Load more conversations</button>
+   <details data-blocked hidden><summary>Blocked visitors (<span data-blocked-count>0</span>)</summary><ul class="blocked-visitors" data-blocked-list></ul></details>
   </aside>
   <div class="message-detail" data-detail>
    <button class="text-button message-back" type="button" data-back>{owner?'← Visitor list':'← My conversations'}</button>
    <div data-thread-list></div>
-   <div data-history><p class="message-empty">Choose a visitor to read their conversations, or start a new one.</p></div>
+   <div data-history><p class="message-empty">{owner?'Choose a visitor to read their conversations, or start a new one.':'Choose a conversation, or start a new one.'}</p></div>
    <form data-compose hidden>
     <div data-new-fields>
      <label>Visitor<select data-recipient required></select></label>
@@ -31,6 +34,7 @@ const {owner=false,demo=false}=Astro.props;
     <label><span data-composer-label>Message</span><textarea data-body required maxlength="2000" rows="5" placeholder="Write your message here…"></textarea></label>
     <p class="hint" data-visibility-hint>{owner?'Up to 2,000 characters. Your message will be visible to this visitor and all active owners.':'Up to 2,000 characters. Your message will be visible to the owners.'}</p>
     <p class="hint" data-reply-help hidden></p>
+    <p class="inset" role="status" data-allowance hidden></p>
     <button class="button" type="submit" data-send>Send message</button>
    </form>
    <div data-close-thread hidden></div>

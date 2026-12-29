@@ -200,7 +200,7 @@ try {
  const savedProfile=await (await fetch(base+'/api/visitor/profile',{headers:{cookie:visitorCookie}})).json();
  assert.equal(savedProfile.profile.validation_status,'simulated_pass');assert.equal(savedProfile.profile.licensed_name,'Example Agent');
  assert.equal((await post('/api/visitor/profile',profileInput,visitorCookie)).status,409);
- const bookingInput={action:'request',day:tomorrow,time:'09:00',request_key:crypto.randomUUID(),agent_attending:true};
+ const bookingInput={action:'request',day:tomorrow,time:'09:00',request_key:crypto.randomUUID(),agent_attending:true,client_name:'Maya Chen'};
  assert.equal((await post('/api/visitor/bookings',bookingInput)).status,401);
  assert.equal((await post('/api/visitor/bookings',bookingInput,visitorCookie,'https://attacker.invalid')).status,400);
  const bookingResponses=await Promise.all([post('/api/visitor/bookings',bookingInput,visitorCookie),post('/api/visitor/bookings',bookingInput,visitorCookie)]);
@@ -260,7 +260,7 @@ try {
  await post('/api/owner/bookings',messageInput,ownerCookie);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM local_test_mail WHERE subject='Message about your Rocky Bottom viewing'").get().n,1);
  const pendingDashboard=await (await fetch(base+`/owner/dashboard/?month=${tomorrow.slice(0,7)}&day=${tomorrow}`,{headers:{cookie:ownerCookie}})).text();
- assert.match(pendingDashboard,/has-pending/);assert.match(pendingDashboard,/Please reply if you need directions/);assert.match(pendingDashboard,/Pending review/);
+ assert.match(pendingDashboard,/has-pending/);assert.match(pendingDashboard,/Client: Maya Chen/);assert.match(pendingDashboard,/Please reply if you need directions/);assert.match(pendingDashboard,/Pending review/);
  // Real website conversations use the same authenticated sessions, and an owner's message is emailed.
  const conversationInput={action:'create',subject:'Question before our viewing',body:'Can our agent join us? '+ '好'.repeat(1400),request_key:crypto.randomUUID()};
  for(const role of ['owner','visitor'])assert.equal((await fetch(base+'/api/'+role+'/messages')).status,401);
@@ -273,8 +273,8 @@ try {
  const answer={action:'reply',thread_id:thread.id,revision:1,body:'Yes, your agent is welcome.',request_key:crypto.randomUUID()};
  assert.equal((await post('/api/owner/messages',answer,secondCookie)).status,401);
  const answered=await post('/api/owner/messages',answer,ownerCookie);assert.equal(answered.status,200);assert.equal((await answered.json()).emailStatus,'sent');
- assert.match(db.prepare("SELECT body FROM local_test_mail WHERE subject='New message about your Rocky Bottom viewing'").get().body,/Yes, your agent is welcome\./);
- const linkCode=db.prepare("SELECT body FROM local_test_mail WHERE subject='New message about your Rocky Bottom viewing'").get().body.match(/viewings\/link\/#([a-f0-9]{64})/)[1];
+ assert.match(db.prepare("SELECT body FROM local_test_mail WHERE subject='New message from Rocky Bottom'").get().body,/Yes, your agent is welcome\./);
+ const linkCode=db.prepare("SELECT body FROM local_test_mail WHERE subject='New message from Rocky Bottom'").get().body.match(/viewings\/link\/#([a-f0-9]{64})/)[1];
  assert.match(await (await fetch(base+'/viewings/link/')).text(),/Email verification code not required\.[^]*id="open-messages"/);
  assert.equal((await post('/api/visitor/link',{token:linkCode},'','https://attacker.invalid')).status,400);
  const linked=await post('/api/visitor/link',{token:linkCode});assert.equal(linked.status,200);
@@ -296,6 +296,16 @@ try {
 
  assert.equal((await post('/api/visitor/messages',{...answer,request_key:crypto.randomUUID()},visitorCookie)).status,409);
  assert.equal((await fetch(base+'/viewings/messages/',{headers:{cookie:visitorCookie}})).status,200);
+ // Block and hide wins over the Allow rule for this address, ends the open session and can be undone.
+ const blockInput={action:'block',visitor_id:full.thread.visitor_id};
+ assert.equal((await post('/api/visitor/messages',blockInput,visitorCookie)).status,400);
+ assert.equal((await post('/api/owner/messages',blockInput,visitorCookie)).status,401);
+ assert.equal((await post('/api/owner/messages',blockInput,ownerCookie,'https://attacker.invalid')).status,400);
+ assert.equal((await post('/api/owner/messages',blockInput,ownerCookie)).status,200);
+ assert.equal((await fetch(base+'/api/visitor/messages',{headers:{cookie:visitorCookie}})).status,401);
+ const hidden=await (await fetch(base+'/api/owner/messages',{headers:{cookie:ownerCookie}})).json();assert.equal(hidden.threads.length,0);assert.equal(hidden.attention,0);assert.deepEqual(hidden.blocked.map(v=>v.email_normalized),['visitor@example.com']);
+ assert.equal((await post('/api/owner/messages',{...blockInput,action:'unblock'},ownerCookie)).status,200);
+ assert.equal((await (await fetch(base+'/api/visitor/messages',{headers:{cookie:visitorCookie}})).json()).threads.length,1);
  await post('/api/owner/visitor-demo',{enabled:false},ownerCookie);
  assert.equal((await fetch(base+'/api/visitor/messages',{headers:{cookie:visitorCookie}})).status,403);
  await post('/api/owner/visitor-demo',{enabled:true},ownerCookie);

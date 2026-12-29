@@ -7,10 +7,18 @@ Part of the shared-dev prelaunch 0.4.0.0 batch (production promotion remains pen
 1. Enter an allowed email and receive the real eight-digit verification code (local isolated tests use fake mail). The email, code challenge and successful verification result are server records.
 2. Save a name and select prospective buyer or agent. Agents provide licensed name, issuing state/jurisdiction, license number and brokerage; their verified account email is the contact address. Inputs have required fields and bounded lengths; there is no real license lookup. All completed profiles receive the explicit `simulated_pass` validation status, for buyer identity or agent credentials respectively. No real-verification fields in `agent_credentials` or `identity_attempts` are populated.
 3. View server-calculated Eastern-time slots, excluding every pending/approved hold. Selecting a slot alone changes nothing.
-4. Submit a real pending request. The server rechecks availability and profile, then atomically holds the slot. Agents must affirm they will attend. One upcoming pending/approved request per verified email is allowed. Owners must approve before the visitor treats it as an approved visit. No entry or access code is granted.
+4. Submit a real pending request. The server rechecks availability and profile, then atomically holds the slot. Agents must affirm they will attend. One upcoming pending/approved request per verified email is allowed; agents can hold three (see “Limits and agents” below). Owners must approve before the visitor treats it as an approved visit. No entry or access code is granted.
 5. View saved requests after signing in from another browser/device. Visitors can see and cancel only their own requests. Cancellation requires a reason and releases the hold; the time appears again only if the calendar permits it. Requests do not expire automatically before their scheduled end; owners can cancel unused requests.
 
 Owner review appears above the sample workflow. It includes verified contact email and the visitor-provided profile snapshot. Approval requires acknowledging that validation is simulated. Owner approval/cancellation remains usable while the visitor booking switch is off. Approval and cancellation now queue real email to the verified visitor, with the cancellation reason included. The saved portal status remains authoritative if email fails. There are no lockbox jobs, PINs, Stripe checks, real license checks or automatic approvals.
+
+## Limits and agents (0.9.0.0)
+
+The numbers are in `src/lib/viewings/limits.ts` and are enforced inside the booking transaction.
+
+- A buyer can hold 1 upcoming request. An agent whose check has passed can hold 3, each with a required client name. The check is still simulated, so for now anyone who says they are an agent gets the agent limits.
+- Buyers can make 3 new requests in 24 hours and agents 6, so canceling and requesting again has an end. A request that an owner declined or canceled does not count. Canceling is never limited.
+- `bookings.client_name` is shown to the owners, to the agent and to Claude. It is part of a retry's identity, like the time.
 
 ## Data and concurrent changes
 

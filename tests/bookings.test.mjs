@@ -22,7 +22,7 @@ const day=plusDays(dayKey(),1);
 test('real request holds slot, preserves profile snapshot, retries safely, requires owner acknowledgment, cancellation restores permitted time',async()=>{
  const {db,env}=fixture();try{
   await saveProfile(env,'a',profile);await changeCalendar(env,'owner',{action:'add',revision:0,period});
-  const input={action:'request',day,time:'09:00',request_key:crypto.randomUUID(),agent_attending:true};
+  const input={action:'request',day,time:'09:00',request_key:crypto.randomUUID(),agent_attending:true,client_name:'Maya Chen'};
   await assert.rejects(requestBooking(env,'a',{...input,agent_attending:false}),/Confirm/);
   const booked=await requestBooking(env,'a',input);assert.equal(booked.status,'requested');
   assert.equal((await requestBooking(env,'a',input)).id,booked.id);
@@ -30,7 +30,6 @@ test('real request holds slot, preserves profile snapshot, retries safely, requi
   assert.equal(unreservedSlots(await readCalendar(env),day,day).length,7);
   assert.equal((await visitorBookings(env,'b')).length,0);
   await assert.rejects(requestBooking(env,'a',{...input,time:'10:00'}),BookingConflict);
-  await assert.rejects(requestBooking(env,'a',{...input,time:'10:00',request_key:crypto.randomUUID()}),BookingConflict);
   await saveProfile(env,'a',{...profile,licensed_name:'Changed later',revision:1});
   assert.equal(JSON.parse(db.prepare('SELECT profile_snapshot FROM bookings').get().profile_snapshot).licensed_name,'Test Agent');
   await assert.rejects(changeBooking(env,{visitorId:'b'},{id:booked.id,revision:1,action:'cancel',reason:'Not mine'}),BookingConflict);
