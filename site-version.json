@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.9.0.0",
+  "version": "0.9.0.1",
   "stage": "prelaunch",
   "base": {
-    "commit": "a9502fb55391cf7953c5cba2a598fe11bc245967",
-    "version": "0.8.4.0",
+    "commit": "76b21b2ab74db63c895723c22cf7b2c4c0abc48e",
+    "version": "0.9.0.0",
     "stage": "prelaunch"
   },
   "change": {
-    "level": "feature",
-    "reason": "Let visitors ask questions before booking, with message and request limits, block and hide, and several viewings for agents"
+    "level": "minor",
+    "reason": "Reword the one-time link email and page: signing in with an emailed code always works, the link is an extra way for 24 hours"
   }
 }

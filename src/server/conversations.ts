@@ -41,7 +41,7 @@ const threadColumns='id,visitor_id,booking_id,subject,status,revision,created_at
 export const linkPlaceholder='#one-time-code-added-when-sent';
 /** What a visitor is emailed when an owner writes. Replies to the email are not read, so it always says to answer on the website. */
 export function conversationEmail(origin:string,topic:string,message:string){
- return {subject:'New message from Rocky Bottom',text:`An owner of Rocky Bottom sent you a message.\n\nTopic: ${topic.replace(/\s+/g,' ')}\n\n${message}\n\n----------\n\nTo reply, please use the website: ${origin}/viewings/link/${linkPlaceholder}\nThis link signs you in without a code. It works once, for 24 hours. Please do not forward it, because it opens your messages and viewing requests.\n\nAfter that, sign in with this email address and a verification code we email you: ${origin}/viewings/messages/\n\nPlease do not reply to this email. Replies are not monitored, so the owners will not see them.`};
+ return {subject:'New message from Rocky Bottom',text:`An owner of Rocky Bottom sent you a message.\n\nTopic: ${topic.replace(/\s+/g,' ')}\n\n${message}\n\n----------\n\nTo reply, please use the website: ${origin}/viewings/link/${linkPlaceholder}\nThis link signs you in without a code. It works once, within 24 hours of this email. Please do not forward it, because it opens your messages and viewing requests.\n\nYou can also sign in at any time with this email address and a verification code we email you: ${origin}/viewings/messages/\n\nPlease do not reply to this email. Replies are not monitored, so the owners will not see them.`};
 }
 function actorGuard(actor:MessageActor){return actor.role==='owner'?ownerGuard:visitorGuard;}
 async function authorize(env:AppEnv,actor:MessageActor){
