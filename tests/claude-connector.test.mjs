@@ -375,7 +375,7 @@ test('messages, reports, visitor booking and email rules change only as previewe
   const {access_token:token}=await connect(),preview=(action,details)=>tool(token,'preview_action',{action,details});
   const reply=await confirm(token,'send_visitor_message',{conversation_id:'c',message:'By the barn.'});
   assert.equal(reply.shown.preview.replying_to.text,'Where do we park?');assert.match(reply.shown.preview.what_happens,/emailed this message.*booking is off/);assert.equal(reply.done.sent,true);
-  assert.match(reply.done.email,/accepted/);assert.equal(uncoded(mailbox[0].text),reply.shown.preview.email_text);assert.match(mailbox[0].text,/By the barn\..*\/viewings\/link\/#[a-f0-9]{64}\n/s);assert.deepEqual(mailbox[0].to,['visitor@example.com']);
+  assert.match(reply.done.email,/accepted/);assert.equal(uncoded(mailbox[0].text),reply.shown.preview.email_text);assert.match(mailbox[0].text,/By the barn\..*\/viewings\/link\/#[a-f0-9]{64}$/s);assert.deepEqual(mailbox[0].to,['visitor@example.com']);
   assert.equal(db.prepare("SELECT status FROM conversation_threads WHERE id='c'").get().status,'waiting_visitor');
   const started=await confirm(token,'send_visitor_message',{visitor_id:'v',subject:'Gate code',message:'We will meet you.'});assert.ok(started.done.conversation_id);assert.equal(uncoded(mailbox[1].text),started.shown.preview.email_text);mailbox=[];
   await refusedWith(preview('send_visitor_message',{visitor_id:'nobody',subject:'Hi',message:'Hi'}),/verified visitor/);
