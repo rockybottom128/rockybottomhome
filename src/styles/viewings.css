@@ -77,6 +77,8 @@ details.cancel-request[open]{border:1px solid #d3d9ce;border-radius:8px;padding:
 .showing-calendar .calendar-day{position:relative}
 .showing-calendar .is-today .day-number{display:inline-block;min-width:28px;line-height:24px;border:2px solid #254b39;border-radius:14px}
 .showing-calendar .pending-count{position:absolute;top:-8px;right:-6px;min-width:20px;line-height:20px;border-radius:10px;background:#8a6100;color:#fff;font-size:12px;font-weight:700}
+.showing-calendar .approved-count{position:absolute;top:-8px;left:-6px;min-width:20px;line-height:20px;border-radius:10px;background:#2f6b4a;color:#fff;font-size:12px;font-weight:700}
+.calendar-legend .approved-count,.calendar-legend .pending-count{position:static;display:inline-block;padding:0;margin-left:6px;text-align:center}
 .showing-calendar .month-step{display:inline-grid;place-items:center;min-width:44px;min-height:44px;border:1px solid #cbd4c7;border-radius:5px;background:#fff;text-decoration:none;font-size:18px}
 .showing-calendar .calendar-nav{grid-template-columns:auto minmax(0,1fr) auto}
 .calendar-legend .today-key{border:2px solid #254b39;border-radius:14px}

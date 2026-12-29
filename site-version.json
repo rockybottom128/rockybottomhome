@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "0.9.0.0",
+  "version": "0.9.1.0",
   "stage": "prelaunch",
   "base": {
-    "commit": "a9502fb55391cf7953c5cba2a598fe11bc245967",
-    "version": "0.8.4.0",
+    "commit": "76b21b2ab74db63c895723c22cf7b2c4c0abc48e",
+    "version": "0.9.0.0",
     "stage": "prelaunch"
   },
   "change": {
-    "level": "feature",
-    "reason": "Let visitors ask questions before booking, with message and request limits, block and hide, and several viewings for agents"
+    "level": "update",
+    "reason": "Show a count on calendar days with two or more approved showings, opposite the pending count"
   }
 }
