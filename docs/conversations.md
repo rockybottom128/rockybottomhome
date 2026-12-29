@@ -50,15 +50,15 @@ No migration or infrastructure change is required. Owner notifications, retentio
 
 ## Emails to visitors
 
-When an owner starts a conversation or replies, from the dashboard or through Claude, the visitor is emailed the message itself with a link to reply. The email always says to reply on the website, because email replies are not monitored.
+When an owner starts a conversation or replies, from the dashboard or through Claude, the visitor is emailed the message itself with a link to reply. The email always says to reply on the website, because email replies are not monitored. It is kept short: the message, one line about replying, a short note and the link.
 
 The main link is `/viewings/link/#<code>`. Its button signs the visitor in without an emailed code and opens their messages. The email went to the address that a code would prove, so it carries the same proof.
 
-- The link is a shortcut, not a replacement: signing in with an emailed code works at any time, before or after the link is used or expires. The email and the page say so.
+- The link is a shortcut, not a replacement: signing in with an emailed code works at any time, before or after the link is used or expires. The email and the page say so. The email carries only the one link.
 - A code works once, for 24 hours after sending, and gives the usual one-hour visitor session. Email rules and the visitor switch are checked again when it is used.
 - It is after the `#`, so it is not sent in the page request or written to request logs. Opening the page does not use it, only the button does, because mail scanners open links.
 - `visitor_sign_in_links` holds only keyed digests. The saved email, the dashboard and Claude's preview show `#one-time-code-added-when-sent` in its place. Each delivery attempt makes a new code. Expired rows are cleaned up with other expired records.
-- Anyone who gets the email before the code is used can sign in as that visitor, and can then read their messages and see, make or cancel their requests. The email asks them not to forward it.
+- Anyone who gets the email before the code is used can sign in as that visitor, and can then read their messages and see, make or cancel their requests. The email says the link is just for them.
 
 The second link, `/viewings/messages/`, is for later: a signed-out visitor goes to `/viewings/?next=messages` and lands on their messages after entering a code. Only the value `messages` is recognized; it is never used as an address.
 

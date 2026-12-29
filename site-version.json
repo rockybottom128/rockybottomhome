@@ -9,6 +9,6 @@
   },
   "change": {
     "level": "minor",
-    "reason": "Reword the one-time link email and page: signing in with an emailed code always works, the link is an extra way for 24 hours"
+    "reason": "Shorten the one-time link email and say that normal sign-in always works; the link is an extra way for 24 hours"
   }
 }
