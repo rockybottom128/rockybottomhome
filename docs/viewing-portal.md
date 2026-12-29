@@ -97,3 +97,7 @@ Free D1 currently has 500 MB per database and 5 GB total. Password login is appl
 ## Public navigation
 
 The homepage preview banner and navigation stay visible while scrolling. “Viewings & bookings” opens visitor intake, which includes a prominent link to existing bookings. A discreet homepage footer link opens `/owner/`. Once real owner authentication is implemented, that route must redirect an authenticated owner to their dashboard and show sign-in otherwise; the current scaffold has no real owner session.
+
+## Visitors on the owner dashboard
+
+The Visitors tile is a running total of verified emails that have sent at least one website message or requested at least one showing. Canceled and past showings still count, and so do blocked visitors, so the total does not go down. The tile opens the collapsible Visitors card, which lists up to 200 people by most recent activity with their message and showing counts. Choosing a name shows the messages they sent, owner replies, and each showing with its status, beside the list or under the name on a narrow screen. The card is read-only and is rendered with the page; refresh to update it. The query is in `src/server/visitor-summary.ts`.

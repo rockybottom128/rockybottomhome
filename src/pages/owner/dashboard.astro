@@ -2,6 +2,8 @@
 export const prerender=false;
 import Messages from '../../components/Messages.astro';
 import PunchList from '../../components/PunchList.astro';
+import VisitorSummary from '../../components/VisitorSummary.astro';
+import {visitorSummaries} from '../../server/visitor-summary';
 import {openPunchCount} from '../../server/punch-list';
 import {conversationCount} from '../../server/conversations';
 import VisitorAllowlist from '../../components/VisitorAllowlist.astro';
@@ -28,6 +30,7 @@ const messageAttention=await conversationCount(env);
 const demoEnabled=await visitorDemoEnabled(env);
 const owners=await currentOwners(env);
 const visitors=await recentVisitors(env);
+const visitorActivity=await visitorSummaries(env);
 const calendar=await ownerCalendar(env,Astro.url.searchParams);
 const emails=await bookingEmails(env,calendar.bookings.map(b=>b.id));
 const attention=await outstandingBookingEmails(env);
@@ -42,10 +45,10 @@ const activityTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',
 <ViewingLayout title="Owner dashboard">
 <div slot="dashboard-heading" class="dashboard-identity"><h1>PRIVATE OWNER DASHBOARD</h1><p>Signed in as {owner.email_normalized}</p></div>
 <div slot="dashboard-controls" class="dashboard-header-controls"><div class="visitor-booking-control"><div class="visitor-booking-toggle-row"><span><span id="visitor-booking-label">Visitor email verification and booking requests:</span> <strong id="visitor-booking-state">{demoEnabled?'Enabled':'Disabled'}</strong></span><button id="visitor-booking-toggle" class="setting-toggle" type="button" role="switch" aria-checked={String(demoEnabled)} aria-labelledby="visitor-booking-label"></button></div><p id="visitor-settings-result" class="hint" role="status"></p><a id="visitor-settings-reload" href="" hidden>Refresh to check the saved setting</a></div><p id="owner-signout-result" role="status"></p><button id="owner-signout" class="button secondary">Sign out</button></div>
-<div class="stats owner-totals" aria-label="Owner dashboard totals"><a class="card stat" href={pendingHref}><strong>{calendar.pending}</strong>Pending review</a><a class="card stat" href={approvedHref}><strong>{calendar.approved}</strong>Approved showings</a><a class="card stat" href="#messages"><strong data-message-count>{messageAttention}</strong>Conversations needing reply</a><a class="card stat" href="#punch-list"><strong data-punch-open-count>{punchOpen}</strong>Open punch list items</a></div>
+<div class="stats owner-totals" aria-label="Owner dashboard totals"><a class="card stat" href={pendingHref}><strong>{calendar.pending}</strong>Pending review</a><a class="card stat" href={approvedHref}><strong>{calendar.approved}</strong>Approved showings</a><a class="card stat" href="#messages"><strong data-message-count>{messageAttention}</strong>Conversations needing reply</a><a class="card stat" href="#punch-list"><strong data-punch-open-count>{punchOpen}</strong>Open punch list items</a><a class="card stat" href="#visitors"><strong>{visitorActivity.total}</strong>Visitors</a></div>
 
 
-<DashboardNavigation /><PunchList owners={owners} />
+<DashboardNavigation /><PunchList owners={owners} /><VisitorSummary total={visitorActivity.total} visitors={visitorActivity.visitors} />
 <section aria-labelledby="showings-heading"><h2 id="showings-heading">Messages &amp; showings</h2>
 <div class="two-col showing-review"><OwnerShowingCalendar calendar={calendar} /><section class="card" id="selected-showings"><p class="eyebrow">SELECTED DAY · {selectedDayLabel.toUpperCase()}</p><h2>Requests and showings.</h2><p class="hint">Up to 100 records for this day, with pending and approved visits first. Visitor-provided details are not independently verified. Approvals and cancellations email the visitor. To change a time, cancel with a reason and ask the visitor to choose another slot.</p><BookingRequests bookings={calendar.bookings} emails={emails} owner /></section></div>
 <Messages owner />
@@ -58,6 +61,7 @@ const activityTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',
 <script>import '../../scripts/owner-dashboard';</script></ViewingLayout>
 
 <style>
-.owner-totals{grid-template-columns:repeat(4,minmax(0,1fr))}
+.owner-totals{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1000px){.owner-totals{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){.owner-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
