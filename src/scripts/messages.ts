@@ -197,6 +197,29 @@ for(const root of document.querySelectorAll<HTMLElement>('[data-messages]')){
  search.oninput=renderList;needs.onchange=renderList;body.addEventListener('input',updateCloseControls);
  q('[data-back]').onclick=()=>{remember();root.classList.remove('has-selection');};
  root.querySelector<HTMLElement>('[data-switch-role]')?.addEventListener('click',async()=>{remember();owner=!owner;q('[data-close-thread]').hidden=true;selected=null;isNew=false;visitorId='';compose.hidden=true;history.replaceChildren();threadList.replaceChildren();root.classList.remove('has-selection');q('[data-switch-role]').textContent=owner?'Switch to visitor view':'Switch to owner view';root.querySelector('h2')!.textContent=owner?'Messages':'My messages';await loadInbox();status(owner?'Sample owner view':'Sample visitor view · alex@example.com');});
+ /** Leave no conversation or reply box open, so a message cannot go to a person who is no longer the one in view. Drafts are kept. */
+ function deselect(){
+  remember();++loading;selected=null;isNew=false;visitorId='';compose.hidden=true;q('[data-close-thread]').hidden=true;
+  history.replaceChildren(el('p',owner?'Choose a visitor to read their conversations, or start a new one.':'Choose a conversation, or start a new one.','message-empty'));
+  threadList.replaceChildren();root.classList.remove('has-selection');renderList();
+ }
+ // The Visitors card asks for one person's conversations by visitor ID. The previous
+ // conversation is closed first, so it never stays open under another person's name.
+ let openRequest=0;
+ root.addEventListener('rb-open-visitor',event=>void (async()=>{
+  const {id,email}=(event as CustomEvent<{id:string;email:string}>).detail;
+  if(mutating){status('Wait for the current save to finish, then try again.',true);return;}
+  const request=++openRequest,newest=()=>inbox.threads.find(t=>t.visitor_id===id);
+  search.value='';needs.checked=false;deselect();status('Loading conversation…');
+  try{
+   // The inbox may be older than the Visitors card, so look again before giving up.
+   if(!newest())await loadInbox();
+   if(request!==openRequest||mutating)return;
+   const thread=newest();
+   if(thread){visitorId=id;await selectThread(thread.id);return;}
+   search.value=email;renderList();status(`No loaded conversation for ${email}.${inbox.next?' Use Load more conversations to find older ones.':''}`);
+  }catch(e){if(request===openRequest)status((e as Error).message,true);}
+ })());
  void loadInbox().then(()=>status('')).catch(e=>status(e.message,true));
 }
 /** The saved message and its email are separate outcomes; only an owner's message has an email. */

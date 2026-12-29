@@ -1,0 +1,64 @@
+---
+import type {VisitorSummary,VisitorShowing} from '../server/visitor-summary';
+import {visitorListLimit} from '../server/visitor-summary';
+import {dayKey} from '../lib/viewings/calendar';
+interface Props { total:number; visitors:VisitorSummary[] }
+const {total,visitors}=Astro.props;
+const now=Date.now();
+const date=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+const day=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyle:'medium'});
+const name=(v:VisitorSummary)=>v.display_name||v.email_normalized;
+function status(s:VisitorShowing):[string,string]{
+ if(s.status==='requested')return s.ends_at>now?['Pending','pending']:['Pending, time passed','canceled'];
+ if(s.status==='approved')return ['Approved','approved'];
+ if(s.status==='canceled')return [s.canceled_by==='visitor'?'Canceled by visitor':'Canceled by owner','canceled'];
+ return ['Completed','completed'];
+}
+const dayLink=(s:VisitorShowing)=>{const d=dayKey(s.starts_at);return `?month=${d.slice(0,7)}&day=${d}#selected-showings`;};
+---
+<section class="card visitor-summary" id="visitors" aria-labelledby="visitors-title">
+ <div class="punch-heading"><h2 id="visitors-title">Visitors <span class="badge">{total}</span></h2><div class="punch-visibility"><button type="button" id="visitors-toggle" class="setting-toggle" role="switch" aria-label="Visitor list visibility" aria-checked="false" aria-expanded="false" aria-controls="visitors-content"></button><span id="visitors-toggle-label">Show visitors</span></div></div>
+ <noscript><p>Enable JavaScript to open the visitor list.</p></noscript>
+ <div id="visitors-content" hidden>
+  <p class="eyebrow">EVERYONE WHO WROTE OR REQUESTED A SHOWING</p>
+  <p class="hint">A running total of verified emails that sent a message or requested a showing, including canceled and past showings. Most recent activity first. Refresh this page for updates.{total>visitors.length&&` Showing the ${visitorListLimit} most recent of ${total}.`}</p>
+  {!visitors.length?<p class="empty-state">No visitor has written or requested a showing yet.</p>:
+  <div class="visitor-workspace">
+   <ul class="visitor-names" aria-label="Visitors">{visitors.map((v,i)=><li>
+    <button type="button" class="visitor-name" data-visitor-button aria-expanded="false" aria-controls={`visitor-panel-${i}`}>
+     <strong>{name(v)}</strong>
+     <span class="visitor-counts">Messages ({v.messages}) · Showings ({v.showings.length})</span>
+     {(v.role==='agent'||v.blocked||v.needs_reply||v.pending>0)&&<span class="visitor-flags">{v.role==='agent'&&<span class="badge">Agent</span>}{v.needs_reply&&<span class="badge pending">Needs reply</span>}{v.pending>0&&<span class="badge pending">Needs approval</span>}{v.blocked&&<span class="badge canceled">Blocked</span>}</span>}
+    </button>
+    <div class="visitor-panel" id={`visitor-panel-${i}`} data-visitor-panel hidden>
+     <h3>{name(v)}</h3>
+     <p>{v.email_normalized}{v.role&&<> · {v.role==='agent'?'Agent':'Prospective buyer'}</>}{v.blocked&&<> · <span class="badge canceled">Blocked</span></>}</p>
+     <p class="hint">Last activity {day.format(v.last_activity)}</p>
+     <dl class="visitor-numbers"><div><dt>Messages they sent</dt><dd>{v.messages}</dd></div><div><dt>Owner replies</dt><dd>{v.replies}</dd></div><div><dt>Showings requested</dt><dd>{v.showings.length}</dd></div></dl>
+     {v.blocked?<p class="hint">Their conversations are hidden while they are blocked.</p>:(v.messages+v.replies>0)&&<p><a class="text-button" href="#messages" data-visitor-messages={v.email_normalized} data-visitor-id={v.id}>Open their conversations{v.needs_reply&&' (needs reply)'}</a></p>}
+     <h4>Showings</h4>
+     {!v.showings.length?<p class="empty-state">No showing requested.</p>:<ul class="row-list">{v.showings.map(s=>{const [label,tone]=status(s);return <li><a href={dayLink(s)}>{date.format(s.starts_at)}</a><span class:list={['badge','status-badge',tone]}>{label}</span>{s.client_name&&<span>Client: {s.client_name}</span>}</li>;})}</ul>}
+    </div>
+   </li>)}</ul>
+   <div class="visitor-detail" data-visitor-detail><p class="empty-state" data-visitor-prompt>Choose a name to see their messages and showings.</p></div>
+  </div>}
+ </div>
+</section>
+<script>import '../scripts/visitor-summary';</script>
+<style is:global>
+ .visitor-summary{margin-block:1.5rem}.visitor-summary .punch-heading .badge{vertical-align:middle;margin-left:.4rem}
+ .visitor-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:1.25rem;align-items:start;margin-top:1rem}
+ .visitor-names{list-style:none;margin:0;padding:0;max-height:70vh;overflow:auto;border:1px solid #d8dfd7;border-radius:10px}
+ .visitor-names li+li{border-top:1px solid #d8dfd7}
+ .visitor-name{display:flex;flex-direction:column;align-items:flex-start;gap:.15rem;width:100%;padding:.75rem .9rem;background:transparent;border:0;border-left:4px solid transparent;color:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+ .visitor-name:hover{background:#f3f6f0}.visitor-name[aria-expanded=true]{background:#e8efe4;border-left-color:#254b39}
+ .visitor-name:focus-visible{outline-offset:-3px}
+ .visitor-counts{font-size:.9rem;color:#58655d}.visitor-flags{display:flex;flex-wrap:wrap;gap:.3rem}
+ .visitor-detail{border:1px solid #d8dfd7;border-radius:10px;padding:1rem 1.2rem;min-height:8rem;position:sticky;top:calc(var(--dashboard-top-height,180px) + 70px)}
+ .visitor-panel h3{margin:0 0 .3rem;font-size:1.25rem;overflow-wrap:anywhere}.visitor-panel h4{margin:1.2rem 0 .2rem}.visitor-panel p{margin:.3rem 0;overflow-wrap:anywhere}
+ .visitor-numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;margin:1rem 0}.visitor-numbers div{background:#f3f6f0;border-radius:8px;padding:.6rem .7rem}.visitor-numbers dt{font-size:.82rem;color:#58655d}.visitor-numbers dd{margin:0;font-size:1.5rem;font-weight:700}
+ @media(max-width:800px){
+  .visitor-workspace{grid-template-columns:minmax(0,1fr)}.visitor-detail{display:none}.visitor-names{max-height:none}
+  .visitor-names .visitor-panel{padding:.4rem .9rem 1rem;background:#fbfcfa;border-left:4px solid #254b39}
+ }
+</style>
