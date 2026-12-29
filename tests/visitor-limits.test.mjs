@@ -113,3 +113,22 @@ test('canceling and requesting again stops after three a day; an owner declining
  await assert.rejects(requestBooking(env,'bob',request('09:00')),/requested 3 viewings in the last 24 hours/);
  db.prepare('UPDATE bookings SET created_at=?').run(Date.now()-day);assert.equal(await requestRefusal(env,'bob'),'');
 });
+test('a block that lands while a request, cancellation or profile is being saved still wins',async t=>{
+ const {db,env}=setup(t);await open(env);await saveProfile(env,'ann',agent);
+ const booked=await requestBooking(env,'ann',request('09:00')),batch=env.DB.batch;
+ const cancel={id:booked.id,revision:1,action:'cancel',reason:'Changed my mind'};
+ // Block just before the write commits, after every earlier check has passed.
+ const blockedMidway=async write=>{
+  db.exec("UPDATE visitors SET blocked_at=NULL WHERE id='ann'");let reached=false;
+  env.DB.batch=async statements=>{reached=true;db.exec("UPDATE visitors SET blocked_at=1 WHERE id='ann'");return batch(statements);};
+  try{await assert.rejects(write());}finally{env.DB.batch=batch;}
+  assert.ok(reached,'The write itself was refused, not an earlier check');
+ };
+ const state=()=>JSON.stringify(['bookings','availability_slots','visitor_intake_profiles','email_outbox','booking_cancellations','audit_events'].map(table=>db.prepare(`SELECT * FROM ${table}`).all()));
+ const before=state();
+ await blockedMidway(()=>requestBooking(env,'ann',request('10:00')));
+ await blockedMidway(()=>changeBooking(env,{visitorId:'ann'},cancel));
+ await blockedMidway(()=>saveProfile(env,'ann',{...agent,revision:1,display_name:'Changed'}));
+ assert.equal(state(),before);
+ assert.equal((await changeBooking(env,{ownerId:'o'},cancel)).status,'canceled','An owner can still cancel a blocked visitor’s viewing');
+});

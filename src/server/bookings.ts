@@ -55,7 +55,7 @@ export async function requestBooking(env:AppEnv,visitorId:string,input:Record<st
  const statements=[
   env.DB.prepare(`UPDATE calendar_state SET revision=revision+1,mutation_id=?,updated_by=NULL,updated_at=? WHERE id=1 AND revision=?
    AND EXISTS(SELECT 1 FROM site_settings WHERE key='visitor_demo' AND value='on')
-   AND EXISTS(SELECT 1 FROM visitor_intake_profiles p JOIN visitors v ON v.id=p.visitor_id WHERE p.visitor_id=? AND p.revision=? AND v.email_verified_at IS NOT NULL)
+   AND EXISTS(SELECT 1 FROM visitor_intake_profiles p JOIN visitors v ON v.id=p.visitor_id WHERE p.visitor_id=? AND p.revision=? AND v.email_verified_at IS NOT NULL AND v.blocked_at IS NULL)
    AND ${upcoming}<? AND ${requested}<?
    AND NOT EXISTS(SELECT 1 FROM bookings WHERE visitor_id=? AND request_key=?)`).bind(token,now,state.revision,visitorId,profile.revision,visitorId,now,limits.held,visitorId,now-86400000,limits.daily,visitorId,key),
   env.DB.prepare(`INSERT INTO availability_slots(id,starts_at,ends_at,mode,enabled) SELECT ?,?,?,?,1 WHERE ${guard}`).bind(slotId,slot.startsAt,slot.endsAt,mode,token),
@@ -85,7 +85,7 @@ export async function changeBooking(env:AppEnv,actor:{ownerId:string}|{visitorId
  const booking=await env.DB.prepare('SELECT starts_at,ends_at FROM bookings WHERE id=?').bind(id).first<{starts_at:number;ends_at:number}>();
  if(!booking)throw new BookingConflict('The request is no longer available.');
  const emailId=crypto.randomUUID();
- const auth=owner?"EXISTS(SELECT 1 FROM owner_accounts WHERE id=? AND status='active')":"EXISTS(SELECT 1 FROM site_settings WHERE key='visitor_demo' AND value='on') AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND visitor_id=?)";
+ const auth=owner?"EXISTS(SELECT 1 FROM owner_accounts WHERE id=? AND status='active')":"EXISTS(SELECT 1 FROM site_settings WHERE key='visitor_demo' AND value='on') AND EXISTS(SELECT 1 FROM bookings b JOIN visitors v ON v.id=b.visitor_id WHERE b.id=? AND b.visitor_id=? AND v.blocked_at IS NULL)";
  const status=action==='approve'?'approved':'canceled';
  const allowed=action==='approve'?"status='requested' AND starts_at>? AND validation_status='simulated_pass'":"status IN ('requested','approved') AND ends_at>?";
  const guard='EXISTS(SELECT 1 FROM calendar_state WHERE id=1 AND mutation_id=?)';

@@ -21,7 +21,7 @@ export async function saveProfile(env:AppEnv,visitorId:string,input:Record<strin
  // both records consistent; no browser-selected visitor ID or validation status.
  const result=await env.DB.batch([
   env.DB.prepare(`INSERT INTO audit_events(id,actor_id,action,subject_id,created_at)
-   SELECT ?,?,'visitor_profile_saved',?,? WHERE EXISTS(SELECT 1 FROM visitors WHERE id=? AND email_verified_at IS NOT NULL)
+   SELECT ?,?,'visitor_profile_saved',?,? WHERE EXISTS(SELECT 1 FROM visitors WHERE id=? AND email_verified_at IS NOT NULL AND blocked_at IS NULL)
    AND COALESCE((SELECT revision FROM visitor_intake_profiles WHERE visitor_id=?),0)=?`).bind(event,visitorId,visitorId,now,visitorId,visitorId,revision),
   env.DB.prepare(`INSERT INTO visitor_intake_profiles(visitor_id,role,display_name,licensed_name,jurisdiction,license_number,brokerage,validation_status,revision,updated_at)
    SELECT ?,?,?,?,?,?,?,'simulated_pass',?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)
