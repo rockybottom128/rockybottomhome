@@ -34,8 +34,8 @@ function place(){
 buttons.forEach(button=>button.addEventListener('click',()=>{chosen=chosen===button?null:button;place();}));
 wide.addEventListener('change',place);
 
-// "Open their conversations" narrows the Messages inbox to that person.
+// "Open their conversations" asks the Messages inbox for that exact visitor. The inbox
+// closes whatever was open first, so a reply cannot go to the person viewed before.
 document.querySelectorAll<HTMLAnchorElement>('[data-visitor-messages]').forEach(link=>link.addEventListener('click',()=>{
- const search=document.querySelector<HTMLInputElement>('[data-messages] [data-search]');
- if(search){search.value=link.dataset.visitorMessages!;search.dispatchEvent(new Event('input',{bubbles:true}));}
+ document.querySelector('[data-messages]')?.dispatchEvent(new CustomEvent('rb-open-visitor',{detail:{id:link.dataset.visitorId,email:link.dataset.visitorMessages}}));
 }));

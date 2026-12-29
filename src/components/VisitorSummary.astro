@@ -35,7 +35,7 @@ const dayLink=(s:VisitorShowing)=>{const d=dayKey(s.starts_at);return `?month=${
      <p>{v.email_normalized}{v.role&&<> · {v.role==='agent'?'Agent':'Prospective buyer'}</>}{v.blocked&&<> · <span class="badge canceled">Blocked</span></>}</p>
      <p class="hint">Last activity {day.format(v.last_activity)}</p>
      <dl class="visitor-numbers"><div><dt>Messages they sent</dt><dd>{v.messages}</dd></div><div><dt>Owner replies</dt><dd>{v.replies}</dd></div><div><dt>Showings requested</dt><dd>{v.showings.length}</dd></div></dl>
-     {v.blocked?<p class="hint">Their conversations are hidden while they are blocked.</p>:(v.messages+v.replies>0)&&<p><a class="text-button" href="#messages" data-visitor-messages={v.email_normalized}>Open their conversations{v.needs_reply&&' (needs reply)'}</a></p>}
+     {v.blocked?<p class="hint">Their conversations are hidden while they are blocked.</p>:(v.messages+v.replies>0)&&<p><a class="text-button" href="#messages" data-visitor-messages={v.email_normalized} data-visitor-id={v.id}>Open their conversations{v.needs_reply&&' (needs reply)'}</a></p>}
      <h4>Showings</h4>
      {!v.showings.length?<p class="empty-state">No showing requested.</p>:<ul class="row-list">{v.showings.map(s=>{const [label,tone]=status(s);return <li><a href={dayLink(s)}>{date.format(s.starts_at)}</a><span class:list={['badge','status-badge',tone]}>{label}</span>{s.client_name&&<span>Client: {s.client_name}</span>}</li>;})}</ul>}
     </div>
