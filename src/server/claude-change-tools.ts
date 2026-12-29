@@ -123,7 +123,7 @@ const confirmed:Definition<ConfirmedChange>[]=[
    if(row.starts_at<=Date.now())throw new ToolError('This time has already started, so the request can no longer be approved.');
    if(row.validation_status!=='simulated_pass')throw new ToolError('This request has no completed check. Review it on the website.');
    return {summary:'Approved a showing',detail:`${row.email_normalized} · ${time}`,target:{request:row.id,revision:row.revision},
-    show:{what_happens:'The showing is approved and the visitor is emailed.',showing:time,visitor:person,warning:'Identity and agent checks are only simulated. Nobody has verified who this visitor is.',email_text:bookingEmailText('approved',row.starts_at,row.ends_at,'',env.APP_ORIGIN)},
+    show:{what_happens:'The showing is approved and the visitor is emailed.',showing:time,visitor:person,warning:'Identity and agent checks are only simulated. Nobody has verified who this visitor is.',email_text:bookingEmailText('approved',row.starts_at,row.ends_at,'',env.APP_ORIGIN,row.client_name)},
     apply:async()=>({request_id:row.id,status:'approved',...emailed(await ownerBookingAction(env,owner.ownerId,{action:'approve',id:row.id,revision:row.revision,acknowledge_simulation:true}))})};
   }},
  {name:'cancel_showing',title:'Cancel a showing',description:'Cancel one pending or approved showing and email the visitor the reason. This cannot be undone.',outside:true,
@@ -133,7 +133,7 @@ const confirmed:Definition<ConfirmedChange>[]=[
    if(words.length<5||/[\u0000-\u001f]/.test(words))throw new ToolError('Give a reason of 5 to 1000 characters on one line.');
    if(!['requested','approved'].includes(row.status)||row.ends_at<=Date.now())throw new ToolError('This showing is already canceled or has passed.');
    return {summary:row.status==='requested'?'Declined a showing request':'Canceled an approved showing',detail:`${row.email_normalized} · ${time} · ${quote(words)}`,target:{request:row.id,revision:row.revision},
-    show:{what_happens:'The showing is canceled for good and the visitor is emailed.',showing:time,current_status:row.status==='requested'?'pending':'approved',visitor:person,email_text:bookingEmailText('canceled',row.starts_at,row.ends_at,words,env.APP_ORIGIN)},
+    show:{what_happens:'The showing is canceled for good and the visitor is emailed.',showing:time,current_status:row.status==='requested'?'pending':'approved',visitor:person,email_text:bookingEmailText('canceled',row.starts_at,row.ends_at,words,env.APP_ORIGIN,row.client_name)},
     apply:async()=>({request_id:row.id,status:'canceled',...emailed(await ownerBookingAction(env,owner.ownerId,{action:'cancel',id:row.id,revision:row.revision,reason:words}))})};
   }},
  {name:'send_visitor_message',title:'Write to a visitor',description:'Reply in a website conversation, or start one with a visitor. It is saved on the website and emailed to the visitor, with a link to sign in and reply there. It cannot be edited or deleted. Give conversation_id to reply, or visitor_id and subject to start a conversation.',outside:true,

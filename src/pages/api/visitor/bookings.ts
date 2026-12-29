@@ -4,7 +4,7 @@ import {configured,body,json} from '../../../server/env';
 import {getVisitor} from '../../../server/visitor-auth';
 import {visitorDemoEnabled} from '../../../server/settings';
 import {visitorBookings,requestBooking,changeBooking,BookingConflict} from '../../../server/bookings';
-import {deliverBookingEmail,deliveredLocally} from '../../../server/booking-mail';
+import {deliverBookingEmail,deliveredLocally,receivedEmailKey} from '../../../server/booking-mail';
 import {sendMail} from '../../../server/mail';
 export const prerender=false;
 const handle:APIRoute=async({request})=>{
@@ -14,13 +14,23 @@ const handle:APIRoute=async({request})=>{
   if(!await visitorDemoEnabled(env))return json({error:'Visitor booking is currently paused.'},403);
   const visitor=await getVisitor(env,request);if(!visitor)return json({error:'Email verification required.'},401);
   if(!input)return json({bookings:await visitorBookings(env,visitor.id)});
-  if(input.action==='request')return json(await requestBooking(env,visitor.id,input));
+  const deliver=async(emailId:string)=>{
+   let emailStatus='unknown',localTest=false;
+   try{emailStatus=await deliverBookingEmail(env,emailId,(to,subject,text,key)=>sendMail(env,to,subject,text,'booking',key));}catch{}
+   if(emailStatus==='sent')try{localTest=await deliveredLocally(env,emailId);}catch{/* Label only; the delivery status above stands. */}
+   return {emailStatus,localTest};
+  };
+  if(input.action==='request'){
+   const result=await requestBooking(env,visitor.id,input);
+   if(result.status!=='requested')return json(result);
+   // The request is saved whatever happens to its email. A retry finds the same email, and one already sent is not sent again.
+   let emailId:string|undefined;
+   try{emailId=(await env.DB.prepare('SELECT id FROM email_outbox WHERE deduplication_key=?').bind(receivedEmailKey(result.id)).first<{id:string}>())?.id;}catch{}
+   return json({...result,...(emailId?await deliver(emailId):{emailStatus:'unknown',localTest:false})});
+  }
   if(input.action==='cancel'){
    const result=await changeBooking(env,{visitorId:visitor.id},input);
-   let emailStatus='unknown',localTest=false;
-   try{emailStatus=await deliverBookingEmail(env,result.emailId,(to,subject,text,key)=>sendMail(env,to,subject,text,'booking',key));}catch{}
-   if(emailStatus==='sent')try{localTest=await deliveredLocally(env,result.emailId);}catch{/* Label only; the delivery status above stands. */}
-   return json({id:result.id,status:result.status,emailStatus,localTest});
+   return json({id:result.id,status:result.status,...await deliver(result.emailId)});
   }
   return json({error:'Invalid booking action.'},400);
  }catch(error){

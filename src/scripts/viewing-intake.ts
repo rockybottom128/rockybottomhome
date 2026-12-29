@@ -2,12 +2,13 @@ import type {Slot} from '../lib/viewings/availability';
 import type {VisitorProfile} from '../server/visitor-profile';
 import {timeRange,dayKey,visitorDays} from '../lib/viewings/calendar';
 import {label,el,makeButton,drawCalendar} from './viewing-sample-store';
+import {bookingConfirmation} from '../lib/booking-confirmation';
 const root=el('intake');
 const field=(id:string)=>el<HTMLInputElement>(id);
 let profile:VisitorProfile|null=null,profileRevision=0,day=dayKey(),selected:Slot|null=null,requestKey='',loading=false,saving=false,submitting=false,generation=0;
 async function api(path:string,data?:Record<string,unknown>){
  const r=await fetch(path,{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',...(data?{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
- const result=await r.json() as {error?:string;profile?:VisitorProfile|null;slots?:Slot[];id?:string;status?:string};
+ const result=await r.json() as {error?:string;profile?:VisitorProfile|null;slots?:Slot[];id?:string;status?:string;emailStatus?:string;localTest?:boolean};
  if(!r.ok){if(r.status===401||r.status===403){location.assign('/viewings/');}throw Error(result.error||'Unable to complete this request.');}
  return result;
 }
@@ -52,7 +53,7 @@ el('confirm-booking').addEventListener('click',async()=>{
   const saved=await api('/api/visitor/bookings',{action:'request',day:selected.day,time:selected.start,request_key:requestKey,agent_attending:field('agent-attending').checked,...(profile?.role==='agent'?{client_name:field('client-name').value}:{}),source:root.dataset.source});
   // Replace the picker with a clear confirmation. Only agents can hold more than one request.
   el('another-request').hidden=profile?.role!=='agent';
-  el('confirmed-summary').textContent=`${label(chosen.day)} · ${timeRange(chosen.start,chosen.end)} Eastern. `+(saved.status==='requested'?'This time is held pending owner approval; your visit is not yet approved. Approval and cancellation updates will be emailed. No access code is issued.':`This request is already saved with status: ${saved.status}. View My requests for details.`);
+  el('confirmed-summary').textContent=`${label(chosen.day)} · ${timeRange(chosen.start,chosen.end)} Eastern. `+(saved.status==='requested'?'This time is held pending owner approval; your visit is not yet approved. Approval and cancellation updates will be emailed. No access code is issued. '+bookingConfirmation('request',false,saved).text:`This request is already saved with status: ${saved.status}. View My requests for details.`);
   note('request-result','');el('booking-review').hidden=true;selected=null;el('slot-picker').hidden=true;el('request-confirmed').hidden=false;setStep(5);el('request-confirmed').focus();
  }catch(error){note('request-result',(error as Error).message+' Check My requests before retrying. A retry of this selection will not create a duplicate.','error');}
  finally{submitting=false;buttons();}
