@@ -9,6 +9,6 @@
   },
   "change": {
     "level": "update",
-    "reason": "Email visitors when a viewing request is received, name the client in agents' booking emails, and stop a refused sign-in link page saying the email is verified"
+    "reason": "Email visitors when a viewing request is received and name the client in agents' booking emails; shorten the owner message email and say code sign-in always works; stop a refused sign-in link page saying the email is verified; count approved showings on calendar days with two or more"
   }
 }
