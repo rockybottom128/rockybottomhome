@@ -3,7 +3,7 @@
 export type BookingConfirmation={text:string;kind:'success'|'warning'};
 export type BookingEmailResult={emailStatus?:unknown;localTest?:unknown};
 const saved:Record<string,string>={approve:'Request approved.',cancel:'Request canceled. The held time is released.',message:'Message saved.'};
-const emailNames:Record<string,string>={approve:'approval email',cancel:'cancellation email',message:'message email'};
+const emailNames:Record<string,string>={approve:'approval email',cancel:'cancellation email',message:'message email',request:'confirmation email'};
 function ownerEmail(email:string,status:unknown){
  switch(status){
   case 'sent':return `The email service accepted the ${email}. Inbox delivery is not confirmed.`;

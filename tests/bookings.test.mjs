@@ -1,4 +1,4 @@
-import {queueOwnerMessage,deliverBookingEmail,MessageConflict} from '../src/server/booking-mail.ts';
+import {queueOwnerMessage,deliverBookingEmail,MessageConflict,receivedEmailKey} from '../src/server/booking-mail.ts';
 import {ownerCalendar,calendarSelection} from '../src/server/owner-calendar.ts';
 import {uniqueInstant} from '../src/lib/viewings/availability.ts';
 import {test} from 'node:test';
@@ -44,7 +44,7 @@ test('real request holds slot, preserves profile snapshot, retries safely, requi
   assert.equal(unreservedSlots(await readCalendar(env),day,day).length,8);
   const latest=await readCalendar(env);await changeCalendar(env,'owner',{action:'remove',revision:latest.revision,id:latest.periods[0].id});
   assert.equal(unreservedSlots(await readCalendar(env),day,day).length,0);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM email_outbox').get().n,2);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM email_outbox').get().n,3,'One received email and one for each decision');
   for(const table of ['access_jobs','identity_attempts','agent_credentials'])assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0);
  }finally{db.close();}
 });
@@ -86,7 +86,7 @@ test('owner messages require a future active request and current active owner; r
   await assert.rejects(queueOwnerMessage(env,'stranger',input),MessageConflict);
   await assert.rejects(queueOwnerMessage(env,'owner',{...input,revision:2}),MessageConflict);
   const ids=await Promise.all([queueOwnerMessage(env,'owner',input),queueOwnerMessage(env,'owner',input)]);
-  assert.equal(ids[0],ids[1]);assert.equal(db.prepare('SELECT COUNT(*) n FROM email_outbox').get().n,1);
+  assert.equal(ids[0],ids[1]);assert.equal(db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE kind='followup'").get().n,1);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='booking_message_queued'").get().n,1);
   await assert.rejects(queueOwnerMessage(env,'owner',{...input,message:'Changed contents'}),MessageConflict);
   let calls=0;const send=async(to,subject,text,key)=>{calls++;assert.equal(to,'a@example.com');assert.match(text,/Please arrive/);assert.match(key,/message:owner:/);return 'receipt';};
@@ -102,7 +102,7 @@ test('notification commit, safe preflight retry, ambiguous acceptance and supers
   await saveProfile(env,'a',{...profile,role:'buyer'});await changeCalendar(env,'owner',{action:'add',revision:0,period});
   const b=await requestBooking(env,'a',{day,time:'09:00',request_key:crypto.randomUUID()});
   const approved=await changeBooking(env,{ownerId:'owner'},{id:b.id,revision:1,action:'approve',acknowledge_simulation:true});
-  assert.equal(db.prepare('SELECT booking_revision FROM email_outbox').get().booking_revision,2);
+  assert.equal(db.prepare('SELECT booking_revision FROM email_outbox WHERE id=?').get(approved.emailId).booking_revision,2);
   let sends=0;
   assert.equal(await deliverBookingEmail(env,approved.emailId,async()=>{throw Error('Preflight restriction')}),'failed');
   assert.equal(await deliverBookingEmail(env,approved.emailId,async()=>{sends++;throw Object.assign(Error('Ambiguous timeout'),{uncertain:true})}),'uncertain');
@@ -124,7 +124,7 @@ test('a crash after provider acceptance is never treated as a retryable failure'
   const original=env.DB.prepare;env.DB.prepare=sql=>sql.includes("SET status='sent'")?{bind(){return {run(){throw Error('Lost DB connection')}}}}:original(sql);
   await assert.rejects(deliverBookingEmail(env,approved.emailId,async()=> 'accepted'),/Lost DB/);
   env.DB.prepare=original;
-  assert.equal(db.prepare('SELECT status FROM email_outbox').get().status,'sending');
+  assert.equal(db.prepare('SELECT status FROM email_outbox WHERE id=?').get(approved.emailId).status,'sending');
   await deliverBookingEmail(env,approved.emailId,async()=>{assert.fail('Unknown outcome is not retryable')});
  }finally{db.close();}
 });
@@ -160,6 +160,28 @@ test('notification storage failure rolls back approval and its audit; expired re
   db.exec('DROP TRIGGER fail_fixture_outbox');
   db.prepare('UPDATE bookings SET starts_at=?,ends_at=? WHERE id=?').run(Date.now()-7200000,Date.now()-3600000,b.id);
   await assert.rejects(queueOwnerMessage(env,'owner',{id:b.id,revision:1,request_key:crypto.randomUUID(),message:'Too late to initiate'}),MessageConflict);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM email_outbox').get().n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE kind='followup'").get().n,0);
+ }finally{db.close();}
+});
+test('a request queues one received email that names the client, is sent once, and an owner decision replaces it when unsent',async()=>{
+ const {db,env}=fixture();try{
+  env.APP_ORIGIN='http://localhost';
+  await saveProfile(env,'a',profile);await saveProfile(env,'b',{...profile,role:'buyer'});await changeCalendar(env,'owner',{action:'add',revision:0,period});
+  const input={day,time:'09:00',request_key:crypto.randomUUID(),agent_attending:true,client_name:'Jordan Lee'};
+  const booked=await requestBooking(env,'a',input);await requestBooking(env,'a',input);
+  const mail=db.prepare('SELECT * FROM email_outbox').all();assert.equal(mail.length,1,'A retried request queues nothing more');
+  assert.equal(mail[0].deduplication_key,receivedEmailKey(booked.id));assert.equal(mail[0].booking_revision,1);
+  const {subject,text}=JSON.parse(mail[0].payload_json);assert.equal(subject,'Rocky Bottom viewing request received');
+  assert.match(text,/^We got your Rocky Bottom viewing request\.\n\n.*Eastern Time\.\nClient: Jordan Lee\n\nIt is not approved yet\. We will email you once an owner reviews it\.\n\nView current status after email verification: http:\/\/localhost\/viewings\/status\/$/);
+  let calls=0;const send=async to=>{calls++;assert.equal(to,'a@example.com');return 'receipt';};
+  assert.deepEqual(await Promise.all([deliverBookingEmail(env,mail[0].id,send),deliverBookingEmail(env,mail[0].id,send)]).then(r=>r.sort()),['sending','sent']);assert.equal(calls,1);
+  assert.equal(await deliverBookingEmail(env,mail[0].id,send),'sent');assert.equal(calls,1);
+  const approved=await changeBooking(env,{ownerId:'owner'},{id:booked.id,revision:1,action:'approve',acknowledge_simulation:true});
+  assert.match(JSON.parse(db.prepare('SELECT payload_json FROM email_outbox WHERE id=?').get(approved.emailId).payload_json).text,/viewing is approved\.\n\n.*\nClient: Jordan Lee\n/);
+  // A buyer has no client line. A received email that was never sent is dropped once an owner decides.
+  const second=await requestBooking(env,'b',{day,time:'11:00',request_key:crypto.randomUUID()});
+  const waiting=db.prepare('SELECT id,payload_json FROM email_outbox WHERE deduplication_key=?').get(receivedEmailKey(second.id));assert.doesNotMatch(waiting.payload_json,/Client:/);
+  await changeBooking(env,{ownerId:'owner'},{id:second.id,revision:1,action:'cancel',reason:'Please choose another time.'});
+  assert.equal(await deliverBookingEmail(env,waiting.id,send),'canceled');assert.equal(calls,1);
  }finally{db.close();}
 });

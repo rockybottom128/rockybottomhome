@@ -27,7 +27,7 @@ export const POST:APIRoute=async({request,params})=>{
     }
     if(params.action==='link') {
       const session=await useSignInLink(env,input.token,ip);
-      return session?json({verified:true},200,{'Set-Cookie':visitorCookie(env,session)}):json({error:'This link has expired or was already used. Sign in with an emailed code instead.'},400);
+      return session?json({verified:true},200,{'Set-Cookie':visitorCookie(env,session)}):json({error:'This link has expired or was already used. Sign in with an emailed code instead.',code:'link_rejected'},400);
     }
     if(params.action==='sign-out') {
       const cookie=request.headers.get('cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith('rb-visitor='))?.slice(11);

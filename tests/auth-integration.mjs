@@ -205,7 +205,12 @@ try {
  assert.equal((await post('/api/visitor/bookings',bookingInput,visitorCookie,'https://attacker.invalid')).status,400);
  const bookingResponses=await Promise.all([post('/api/visitor/bookings',bookingInput,visitorCookie),post('/api/visitor/bookings',bookingInput,visitorCookie)]);
  assert.deepEqual(bookingResponses.map(r=>r.status),[200,200]);
- const booking=await bookingResponses[0].json();assert.equal((await bookingResponses[1].json()).id,booking.id);
+ const booking=await bookingResponses[0].json(),repeated=await bookingResponses[1].json();assert.equal(repeated.id,booking.id);
+ // The visitor is told at once that the request arrived: one email, however often the request is repeated.
+ assert.ok([booking,repeated].some(r=>r.emailStatus==='sent'&&r.localTest===true));
+ assert.equal((await (await post('/api/visitor/bookings',bookingInput,visitorCookie)).json()).emailStatus,'sent');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM local_test_mail WHERE subject='Rocky Bottom viewing request received'").get().n,1);
+ assert.match(mail('visitor@example.com'),/^We got your Rocky Bottom viewing request\.\n\n.*Eastern Time\.\nClient: Maya Chen\n\nIt is not approved yet\./);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM bookings').get().n,1);
  assert.equal((await (await fetch(slotPath,{headers:{cookie:visitorCookie}})).json()).slots.length,7);
  const freshCalendar=await calendar();
@@ -312,12 +317,12 @@ try {
  const approvedResponse=await post('/api/owner/bookings',{id:booking.id,revision:1,action:'approve',acknowledge_simulation:true},ownerCookie);
  assert.equal(approvedResponse.status,200);assert.equal((await approvedResponse.json()).emailStatus,'sent');
  const approvedDashboard=await (await fetch(base+`/owner/dashboard/?month=${tomorrow.slice(0,7)}&day=${tomorrow}`,{headers:{cookie:ownerCookie}})).text();assert.match(approvedDashboard,/has-approved/);
- assert.match(mail('visitor@example.com'),/viewing is approved/);
+ assert.match(mail('visitor@example.com'),/viewing is approved\.\n\n.*\nClient: Maya Chen\n/);
  assert.equal((await post('/api/visitor/bookings',{id:booking.id,revision:2,action:'cancel',reason:'Cancel this test request'},visitorCookie)).status,200);
  assert.equal((await (await fetch(slotPath,{headers:{cookie:visitorCookie}})).json()).slots.length,8);
  const requestDashboard=await (await fetch(base+`/owner/dashboard/?month=${tomorrow.slice(0,7)}&day=${tomorrow}`,{headers:{cookie:ownerCookie}})).text();assert.match(requestDashboard,/Example Agent/);assert.match(requestDashboard,/Viewing canceled/);
- assert.equal(db.prepare('SELECT COUNT(*) n FROM access_jobs').get().n,0);assert.equal(db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='sent'").get().n,4);
- assert.equal(await mailBudget('booking'),3,'Owner and visitor booking routes use the booking allowance');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM access_jobs').get().n,0);assert.equal(db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='sent'").get().n,5);
+ assert.equal(await mailBudget('booking'),4,'Owner and visitor booking routes use the booking allowance');
  assert.equal(await mailBudget('message'),1,'Website messages have their own allowance');
  assert.equal(await mailBudget('visitor'),2,'Booking emails do not spend verification capacity');
  assert.match(mail('visitor@example.com'),/Cancel this test request/);

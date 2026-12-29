@@ -1,4 +1,4 @@
-import {bookingEmailText,conversationMail} from './booking-mail.ts';
+import {bookingEmailText,conversationMail,receivedEmailKey} from './booking-mail.ts';
 import type {AppEnv} from './env';
 import {readCalendar,unreservedSlots} from './availability.ts';
 import {readProfile,text} from './visitor-profile.ts';
@@ -62,6 +62,8 @@ export async function requestBooking(env:AppEnv,visitorId:string,input:Record<st
   env.DB.prepare(`INSERT INTO bookings(id,visitor_id,slot_id,starts_at,ends_at,mode,source,referral_verified,agent_attending,status,revision,created_at,request_key,profile_snapshot,validation_status,client_name)
    SELECT ?,?,?,?,?,?,?,0,?,'requested',1,?,?,?,'simulated_pass',? WHERE ${guard}`).bind(id,visitorId,slotId,slot.startsAt,slot.endsAt,mode,source,profile.role==='agent'?1:0,now,key,JSON.stringify(profile),client,token),
   env.DB.prepare(`INSERT INTO audit_events(id,actor_id,action,subject_id,created_at) SELECT ?,?,'booking_requested',?,? WHERE ${guard}`).bind(crypto.randomUUID(),visitorId,id,now,token),
+  // Tells the visitor the request arrived. The caller sends it; an owner's decision replaces it if it never went out.
+  env.DB.prepare(`INSERT INTO email_outbox(id,booking_id,booking_revision,kind,deduplication_key,due_at,status,payload_json,created_at,actor_id) SELECT ?,?,1,'confirmation',?,?,'pending',?,?,? WHERE ${guard}`).bind(crypto.randomUUID(),id,receivedEmailKey(id),now,JSON.stringify({subject:'Rocky Bottom viewing request received',text:bookingEmailText('requested',slot.startsAt,slot.endsAt,'',env.APP_ORIGIN,client)}),now,visitorId,token),
  ];
  try{
   const results=await env.DB.batch(statements);
@@ -82,7 +84,7 @@ export async function changeBooking(env:AppEnv,actor:{ownerId:string}|{visitorId
  const reason=action==='cancel'?(typeof input.reason==='string'?input.reason.trim():''):'';
  if(action==='cancel'&&(reason.length<5||reason.length>1000||/[\u0000-\u001f]/.test(reason)))throw Error('Enter a cancellation reason (5–1000 characters).');
  const now=Date.now(),state=await readCalendar(env),token=crypto.randomUUID(),actorId=owner?actor.ownerId:actor.visitorId;
- const booking=await env.DB.prepare('SELECT starts_at,ends_at FROM bookings WHERE id=?').bind(id).first<{starts_at:number;ends_at:number}>();
+ const booking=await env.DB.prepare('SELECT starts_at,ends_at,client_name FROM bookings WHERE id=?').bind(id).first<{starts_at:number;ends_at:number;client_name:string}>();
  if(!booking)throw new BookingConflict('The request is no longer available.');
  const emailId=crypto.randomUUID();
  const auth=owner?"EXISTS(SELECT 1 FROM owner_accounts WHERE id=? AND status='active')":"EXISTS(SELECT 1 FROM site_settings WHERE key='visitor_demo' AND value='on') AND EXISTS(SELECT 1 FROM bookings b JOIN visitors v ON v.id=b.visitor_id WHERE b.id=? AND b.visitor_id=? AND v.blocked_at IS NULL)";
@@ -94,7 +96,7 @@ export async function changeBooking(env:AppEnv,actor:{ownerId:string}|{visitorId
   env.DB.prepare(`UPDATE bookings SET status=?,revision=revision+1,cancellation_reason=? WHERE id=? AND ${guard}`).bind(status,reason,id,token),
   env.DB.prepare(`INSERT INTO audit_events(id,actor_id,action,subject_id,created_at) SELECT ?,?,?,?,? WHERE ${guard}`).bind(crypto.randomUUID(),actorId,action==='approve'?'booking_approved':'booking_canceled',id,now,token),
   env.DB.prepare(`UPDATE email_outbox SET status='canceled' WHERE booking_id=? AND status IN ('pending','failed') AND NOT ${conversationMail} AND ${guard}`).bind(id,token),
-  env.DB.prepare(`INSERT INTO email_outbox(id,booking_id,booking_revision,kind,deduplication_key,due_at,status,payload_json,created_at,actor_id) SELECT ?,?,?,'confirmation',?,?,'pending',?,?,? WHERE ${guard}`).bind(emailId,id,Number(revision)+1,`booking:${id}:${Number(revision)+1}`,now,JSON.stringify({subject:`Rocky Bottom viewing ${status}`,text:bookingEmailText(status,booking.starts_at,booking.ends_at,reason,env.APP_ORIGIN)}),now,actorId,token),
+  env.DB.prepare(`INSERT INTO email_outbox(id,booking_id,booking_revision,kind,deduplication_key,due_at,status,payload_json,created_at,actor_id) SELECT ?,?,?,'confirmation',?,?,'pending',?,?,? WHERE ${guard}`).bind(emailId,id,Number(revision)+1,`booking:${id}:${Number(revision)+1}`,now,JSON.stringify({subject:`Rocky Bottom viewing ${status}`,text:bookingEmailText(status,booking.starts_at,booking.ends_at,reason,env.APP_ORIGIN,booking.client_name)}),now,actorId,token),
   ...(action==='cancel'?[env.DB.prepare(`INSERT INTO booking_cancellations(booking_id,booking_revision,actor_id,reason,notification_authorized,created_at) SELECT ?,?,?,?,1,? WHERE ${guard}`).bind(id,Number(revision)+1,actorId,reason,now,token)]:[]),
  ]);
  if(results[0].meta.changes!==1)throw new BookingConflict('The request changed, access changed, or the visit has passed. Reload before trying again.');

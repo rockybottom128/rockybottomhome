@@ -1,10 +1,14 @@
 import type {AppEnv} from './env';
 export type BookingEmail={id:string;booking_id:string;booking_revision:number;kind:string;status:string;payload_json:string;created_at:number;attempted_at:number|null;sent_at:number|null;provider_message_id:string|null;recovery_outcome:string|null;conversation:number;awaiting_visitor:number};
 export class MessageConflict extends Error {}
-export function bookingEmailText(status:string,start:number,end:number,reason:string,origin:string){
+/** The first email about a request is keyed to revision 1; each later change is keyed to the revision it makes. */
+export const receivedEmailKey=(bookingId:string)=>`booking:${bookingId}:1`;
+export function bookingEmailText(status:string,start:number,end:number,reason:string,origin:string,client=''){
  const date=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyle:'full',timeStyle:'short'});
  const time=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',timeStyle:'short'});
- return `Your Rocky Bottom viewing is ${status}.\n\n${date.format(start)}–${time.format(end)} Eastern Time.\n${reason?`\nCancellation reason: ${reason}\n`:''}\n${status==='canceled'?'You may choose another available time when visitor booking is enabled.':'Identity and agent validation are simulated. No entry or access code is provided.'}\n\nView current status after email verification: ${origin}/viewings/status/`;
+ const who=client?`\nClient: ${client.replace(/\s+/g,' ')}`:'';
+ if(status==='requested')return `We got your Rocky Bottom viewing request.\n\n${date.format(start)}–${time.format(end)} Eastern Time.${who}\n\nIt is not approved yet. We will email you once an owner reviews it.\n\nView current status after email verification: ${origin}/viewings/status/`;
+ return `Your Rocky Bottom viewing is ${status}.\n\n${date.format(start)}–${time.format(end)} Eastern Time.${who}\n${reason?`\nCancellation reason: ${reason}\n`:''}\n${status==='canceled'?'You may choose another available time when visitor booking is enabled.':'Identity and agent validation are simulated. No entry or access code is provided.'}\n\nView current status after email verification: ${origin}/viewings/status/`;
 }
 export async function queueOwnerMessage(env:AppEnv,ownerId:string,input:Record<string,unknown>){
  const {id,revision,request_key}=input,message=typeof input.message==='string'?input.message.trim():'';
@@ -34,10 +38,11 @@ type Sender=(to:string,subject:string,text:string,key:string)=>Promise<string>;
 export const conversationMail="email_outbox.deduplication_key LIKE 'conversation:%'";
 /** The visitor has not answered since, and the thread is still open. */
 export const awaitingVisitor=`EXISTS(SELECT 1 FROM conversation_entries n JOIN conversation_threads t ON t.id=n.thread_id WHERE n.id=substr(email_outbox.deduplication_key,14) AND t.status='waiting_visitor')`;
-/** The email still matches its conversation, or its booking when the visit has not passed. Binds the current time twice. */
+/** The email still matches its conversation, or its booking when the visit has not passed. Binds the current time twice.
+ * A confirmation for a booking still 'requested' is the request received email, which no later revision matches. */
 const stillCurrent=`payload_json IS NOT NULL AND created_at IS NOT NULL
   AND CASE WHEN ${conversationMail} THEN ${awaitingVisitor} ELSE EXISTS(SELECT 1 FROM bookings b WHERE b.id=email_outbox.booking_id AND b.revision=email_outbox.booking_revision
-   AND ((email_outbox.kind='confirmation' AND (b.status='canceled' OR (b.status='approved' AND b.starts_at>?)))
+   AND ((email_outbox.kind='confirmation' AND (b.status='canceled' OR (b.status IN ('requested','approved') AND b.starts_at>?)))
     OR (email_outbox.kind='followup' AND b.status IN ('requested','approved') AND b.starts_at>?))) END`;
 /** The person a website message is for, or else the visitor of the booking. */
 export const mailVisitor='COALESCE(email_outbox.visitor_id,(SELECT visitor_id FROM bookings WHERE id=email_outbox.booking_id))';
